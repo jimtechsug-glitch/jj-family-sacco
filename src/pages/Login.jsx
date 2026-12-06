@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useSacco } from '../context/SaccoContext';
 import { Eye, EyeOff } from 'lucide-react';
 import classes from './Login.module.css';
+import AppLogo from '../assets/logo.png';
 
 const Login = () => {
   const { login } = useSacco();
@@ -31,7 +32,7 @@ const Login = () => {
     <div className={classes.loginContainer}>
       <div className={`glass-panel ${classes.loginBox}`}>
         <div className={classes.logo}>
-          <div className={classes.logoIcon}>J&J</div>
+          <img src={AppLogo} alt="J&J Family SACCO" className={classes.logoIcon} />
           <h2>Family Sacco Portal</h2>
         </div>
 

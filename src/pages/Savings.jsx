@@ -1,21 +1,35 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSacco } from '../context/SaccoContext';
 import { Wallet, Plus } from 'lucide-react';
+
+const getTodayDate = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 const Savings = () => {
   const { savings, members, getMemberName, addSaving, verifySaving } = useSacco();
   const [showModal, setShowModal] = useState(false);
   const [activeTab, setActiveTab] = useState('all'); // 'all' or 'pending'
-  const [newSaving, setNewSaving] = useState({ memberId: '', amount: '' });
+  const [newSaving, setNewSaving] = useState({ memberId: '', date: getTodayDate(), amount: '' });
   const [isLoading, setIsLoading] = useState(false);
+
+  const openModal = () => {
+    setNewSaving({ memberId: '', date: getTodayDate(), amount: '' });
+    setShowModal(true);
+  };
 
   const handleAddSaving = async (e) => {
     e.preventDefault();
-    if (newSaving.memberId && newSaving.amount) {
+    if (newSaving.memberId && newSaving.date && newSaving.amount) {
       setIsLoading(true);
       try {
         await addSaving({ ...newSaving, type: 'Deposit' });
-        setNewSaving({ memberId: '', amount: '' });
+        setNewSaving({ memberId: '', date: getTodayDate(), amount: '' });
         setShowModal(false);
       } catch (err) {
         alert('Failed to record saving: ' + err.message);
@@ -52,7 +66,7 @@ const Savings = () => {
           <h1>Savings & Deposits</h1>
           <p className="text-muted">Total Verified Savings: <strong className="text-success">UGX {totalSavings.toLocaleString()}</strong></p>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)} disabled={isLoading}>
+        <button className="btn btn-primary" onClick={openModal} disabled={isLoading}>
           <Plus size={18} />
           Record Deposit
         </button>
@@ -96,7 +110,11 @@ const Savings = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredSavings.slice().reverse().map(saving => (
+              {filteredSavings
+                .slice()
+                .reverse()
+                .sort((a, b) => new Date(b.date) - new Date(a.date))
+                .map(saving => (
                 <tr key={saving.id}>
                   <td>{saving.date}</td>
                   <td style={{ fontWeight: '500' }}>{getMemberName(saving.memberId)}</td>
@@ -131,9 +149,32 @@ const Savings = () => {
         </div>
       </div>
 
-      {showModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, backdropFilter: 'blur(4px)' }}>
-          <div className="glass-panel" style={{ width: '100%', maxWidth: '450px', padding: '2rem' }}>
+      {showModal && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            overflowY: 'auto',
+            zIndex: 1100,
+            backdropFilter: 'blur(4px)',
+            WebkitBackdropFilter: 'blur(4px)'
+          }}
+        >
+          <div
+            className="glass-panel"
+            style={{
+              width: '100%',
+              maxWidth: '450px',
+              maxHeight: 'calc(100dvh - 2rem)',
+              overflowY: 'auto',
+              padding: '1.5rem'
+            }}
+          >
             <h2>Record Deposit</h2>
             <form onSubmit={handleAddSaving}>
               <div className="form-group">
@@ -149,6 +190,16 @@ const Savings = () => {
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>
+              </div>
+              <div className="form-group">
+                <label>Date</label>
+                <input 
+                  type="date" 
+                  className="form-control" 
+                  value={newSaving.date}
+                  onChange={(e) => setNewSaving({...newSaving, date: e.target.value})}
+                  required
+                />
               </div>
               <div className="form-group">
                 <label>Amount (UGX)</label>
@@ -169,7 +220,8 @@ const Savings = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

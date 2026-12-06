@@ -43,10 +43,30 @@ router.get('/member/:memberId', async (req, res) => {
 // POST /api/savings - Add new savings record
 router.post('/', async (req, res) => {
   try {
-    const { memberId, amount } = req.body;
+    const { memberId, amount, date } = req.body;
 
     if (!memberId || !amount) {
       return res.status(400).json({ error: 'Member ID and amount required' });
+    }
+
+    let parsedDate = new Date();
+    if (date) {
+      if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        const [year, month, day] = date.split('-').map(Number);
+        parsedDate = new Date(Date.UTC(year, month - 1, day));
+        if (
+          parsedDate.getUTCFullYear() !== year ||
+          parsedDate.getUTCMonth() !== month - 1 ||
+          parsedDate.getUTCDate() !== day
+        ) {
+          return res.status(400).json({ error: 'Invalid date' });
+        }
+      } else {
+        parsedDate = new Date(date);
+        if (Number.isNaN(parsedDate.getTime())) {
+          return res.status(400).json({ error: 'Invalid date' });
+        }
+      }
     }
 
     const member = await Member.findById(memberId);
@@ -58,7 +78,8 @@ router.post('/', async (req, res) => {
       memberId,
       amount: Number(amount),
       paymentMethod: 'Cash',
-      status: 'Verified'
+      status: 'Verified',
+      date: parsedDate
     });
 
     await newSaving.save();

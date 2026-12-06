@@ -44,24 +44,20 @@
 }
 
 .logoIcon {
-  width: 60px;
-  height: 60px;
-  background: linear-gradient(135deg, var(--primary), #8b5cf6);
-  border-radius: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: bold;
-  font-size: 1.8rem;
-  color: white;
-  box-shadow: 0 4px 16px rgba(59, 130, 246, 0.4);
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 20px;
+  padding: 8px;
+  box-shadow: 0 6px 20px rgba(59, 130, 246, 0.2);
 }
 
 @media (max-width: 480px) {
   .logoIcon {
-    width: 48px;
-    height: 48px;
-    font-size: 1.4rem;
+    width: 92px;
+    height: 92px;
+    padding: 6px;
   }
 }
 

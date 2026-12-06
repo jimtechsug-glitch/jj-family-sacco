@@ -4,6 +4,7 @@ import { LayoutDashboard, Users, Wallet, Landmark, FileText, LogOut, Settings, S
 import { useSacco } from '../context/SaccoContext';
 import classes from './Sidebar.module.css';
 import AirtelMoneyLogo from '../assets/airtel-money-logo.png';
+import AppLogo from '../assets/logo.png';
 
 const Sidebar = () => {
   const { 
@@ -140,7 +141,7 @@ const Sidebar = () => {
 
       <aside className={`${classes.sidebar} glass-panel ${isOpen ? classes.open : ''}`}>
         <div className={classes.logo}>
-          <div className={classes.logoIcon}>J&J</div>
+          <img src={AppLogo} alt="J&J Family SACCO" className={classes.logoIcon} />
           <h2>Family Sacco</h2>
         </div>
         

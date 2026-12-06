@@ -102,10 +102,10 @@ export const savingsAPI = {
     return fetchAPI(`/savings/member/${memberId}`);
   },
 
-  create: async (memberId, amount) => {
+  create: async (memberId, amount, date) => {
     return fetchAPI('/savings', {
       method: 'POST',
-      body: JSON.stringify({ memberId, amount }),
+      body: JSON.stringify({ memberId, amount, date }),
     });
   },
 

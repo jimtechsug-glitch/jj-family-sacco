@@ -141,7 +141,7 @@ export const SaccoProvider = ({ children }) => {
   // Savings operations
   const addSaving = async (savingData) => {
     try {
-      const newSaving = await api.savingsAPI.create(savingData.memberId, savingData.amount);
+      const newSaving = await api.savingsAPI.create(savingData.memberId, savingData.amount, savingData.date);
       await refreshData();
       console.log("✅ Saving recorded:", newSaving.amount);
       return newSaving;

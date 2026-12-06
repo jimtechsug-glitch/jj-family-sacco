@@ -6,6 +6,10 @@ import autoTable from 'jspdf-autotable';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { FileOpener } from '@capacitor-community/file-opener';
+import AppLogo from '../assets/logo.png';
+
+const pdfLogoImg = new Image();
+pdfLogoImg.src = AppLogo;
 
 const Reports = () => {
   const { 
@@ -26,17 +30,24 @@ const Reports = () => {
   const availableCash = getAvailableCash();
 
   const generatePDFHeader = (doc, title) => {
+    const hasLogo = pdfLogoImg.complete && pdfLogoImg.naturalWidth > 0;
+    const textX = hasLogo ? 42 : 14;
+
+    if (hasLogo) {
+      doc.addImage(pdfLogoImg, 'PNG', 14, 12, 24, 24);
+    }
+
     doc.setFontSize(20);
     doc.setTextColor(59, 130, 246); // Primary color
-    doc.text('Family Sacco', 14, 22);
+    doc.text('J&J Family SACCO', textX, 21);
     
     doc.setFontSize(14);
     doc.setTextColor(15, 23, 42); // Dark text
-    doc.text(title, 14, 32);
+    doc.text(title, textX, 30);
     
     doc.setFontSize(10);
     doc.setTextColor(71, 85, 105); // Muted text
-    doc.text(`Generated on: ${new Date().toLocaleDateString()}`, 14, 40);
+    doc.text(`Generated on: ${new Date().toLocaleDateString()}`, textX, 38);
   };
 
   const getGeneralReportDoc = () => {
