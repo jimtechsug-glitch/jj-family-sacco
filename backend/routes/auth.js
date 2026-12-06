@@ -2,6 +2,7 @@ import express from 'express';
 import Member from '../models/Member.js';
 
 const router = express.Router();
+const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Adallyn2290';
 
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
@@ -12,11 +13,11 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: 'Username and password required' });
     }
 
-    // Special check for hardcoded admin if no DB admin exists yet
-    if (username === 'admin' && password === 'Adallyn2290') {
+    // Special check for default admin account (accepts 'admin' or 'Admin')
+    if (username.trim().toLowerCase() === 'admin' && password === DEFAULT_ADMIN_PASSWORD) {
       return res.json({
         user: { username: 'admin', role: 'Admin', id: 'admin' },
-        token: Buffer.from(`admin:Adallyn2290`).toString('base64')
+        token: Buffer.from(`admin:${DEFAULT_ADMIN_PASSWORD}`).toString('base64')
       });
     }
 
@@ -61,7 +62,7 @@ router.post('/change-password', async (req, res) => {
 
     if (userId === 'admin') {
       // For hardcoded admin
-      if (currentPassword !== 'Adallyn2290') {
+      if (currentPassword !== DEFAULT_ADMIN_PASSWORD) {
         return res.status(401).json({ error: 'Invalid current password' });
       }
       return res.json({ message: 'Password change not allowed for hardcoded admin via API' });
