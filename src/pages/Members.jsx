@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSacco } from '../context/SaccoContext';
 import { UserPlus, Search, Trash2, Edit2, Eye, EyeOff } from 'lucide-react';
 import classes from './Members.module.css';
@@ -174,7 +175,7 @@ const Members = () => {
       </div>
 
       {/* ── Add Member Modal ── */}
-      {showModal && (
+      {showModal && createPortal(
         <div className={classes.modalOverlay}>
           <div className={`glass-panel ${classes.modal}`}>
             <h2>Add New Member</h2>
@@ -217,11 +218,12 @@ const Members = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── Edit Member Modal ── */}
-      {showEditModal && editingMember && (
+      {showEditModal && editingMember && createPortal(
         <div className={classes.modalOverlay}>
           <div className={`glass-panel ${classes.modal}`}>
             <h2>Edit Member Details</h2>
@@ -294,11 +296,12 @@ const Members = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── Delete Confirmation Modal ── */}
-      {confirmDelete && (
+      {confirmDelete && createPortal(
         <div className={classes.modalOverlay}>
           <div className={`glass-panel ${classes.modal}`} style={{ textAlign: 'center' }}>
             <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>⚠️</div>
@@ -320,11 +323,12 @@ const Members = () => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── New Member Credentials Modal ── */}
-      {newCredentials && (
+      {newCredentials && createPortal(
         <div className={classes.modalOverlay}>
           <div className={`glass-panel ${classes.modal}`} style={{ textAlign: 'center' }}>
             <h2 style={{ color: 'var(--success)', marginBottom: '1rem' }}>Member Added!</h2>
@@ -341,7 +345,8 @@ const Members = () => {
               I have copied them
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
