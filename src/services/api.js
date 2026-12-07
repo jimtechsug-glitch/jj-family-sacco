@@ -1,5 +1,15 @@
 // API Service - All backend communication
-const API_BASE = import.meta.env.VITE_API_URL || 'https://jandj-family-sacco.onrender.com/api';
+const getApiBase = () => {
+  if (import.meta.env.VITE_API_URL) {
+    return import.meta.env.VITE_API_URL;
+  }
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com')) {
+    return `${window.location.origin}/api`;
+  }
+  return 'https://jandj-family-sacco.onrender.com/api';
+};
+
+const API_BASE = getApiBase();
 
 // Store token in sessionStorage (cleared on browser close)
 const TOKEN_KEY = 'sacco_token';

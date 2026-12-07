@@ -20,16 +20,28 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const distPath = path.resolve(__dirname, '..', 'dist');
 
+const allowedOrigins = [
+  'http://localhost:5173',
+  'https://jimtechsug-glitch.github.io',
+  'https://jandj-family-sacco.onrender.com',
+  'https://jandj-family-sacco-ijge.onrender.com',
+  'capacitor://localhost',
+  'http://localhost',
+  'https://localhost'
+];
+
 // Middleware
 app.use(cors({
-  origin: [
-    'http://localhost:5173',
-    'https://jimtechsug-glitch.github.io',
-    'https://jandj-family-sacco.onrender.com',
-    'capacitor://localhost',
-    'http://localhost',
-    'https://localhost'
-  ],
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    if (
+      allowedOrigins.includes(origin) ||
+      /^https:\/\/jandj-family-sacco(?:-[a-z0-9]+)?\.onrender\.com$/i.test(origin)
+    ) {
+      return callback(null, true);
+    }
+    return callback(new Error(`Not allowed by CORS: ${origin}`));
+  },
   credentials: true
 }));
 app.use(bodyParser.json());
