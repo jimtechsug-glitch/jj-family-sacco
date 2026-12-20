@@ -22,8 +22,9 @@
     top: 0;
     bottom: 0;
     width: 280px;
-    height: 100vh;
-    max-height: none;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow-y: auto;
     border-radius: 0;
     border: none;
     border-right: 1px solid var(--glass-border);

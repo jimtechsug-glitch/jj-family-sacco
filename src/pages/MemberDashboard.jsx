@@ -421,13 +421,13 @@ const MemberDashboard = () => {
                 <tbody>
                   {recentSavings.map((saving) => (
                     <tr key={saving.id}>
-                      <td>{saving.date}</td>
-                      <td>{saving.category || 'Savings'}</td>
-                      <td>
+                      <td data-label="Date">{saving.date}</td>
+                      <td data-label="Category">{saving.category || 'Savings'}</td>
+                      <td data-label="Method / Ref">
                         <div>{saving.paymentMethod || 'Cash'}</div>
                         {saving.transactionId && <div className="text-muted" style={{ fontSize: '0.75rem' }}>{saving.transactionId}</div>}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <span style={{
                           background: saving.status === 'Verified' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)',
                           color: saving.status === 'Verified' ? 'var(--success)' : 'var(--warning)',
@@ -439,7 +439,7 @@ const MemberDashboard = () => {
                           {saving.status || 'Verified'}
                         </span>
                       </td>
-                      <td className="text-success">+ UGX {Number(saving.amount).toLocaleString()}</td>
+                      <td data-label="Amount" className="text-success">+ UGX {Number(saving.amount).toLocaleString()}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -468,7 +468,7 @@ const MemberDashboard = () => {
                   <input type="file" accept="image/*" className="form-control" onChange={handlePhotoUpload} />
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '0.75rem' }}>
                 <div className="form-group">
                   <label>National ID (NIN)</label>
                   <input
@@ -518,7 +518,7 @@ const MemberDashboard = () => {
               </div>
 
               <h3 style={{ marginTop: '1rem', marginBottom: '0.75rem' }}>Next-of-Kin Beneficiary</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '0.75rem' }}>
                 <div className="form-group">
                   <label>Full Name</label>
                   <input

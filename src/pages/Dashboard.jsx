@@ -122,14 +122,14 @@ const Dashboard = () => {
               <tbody>
                 {recentTransactions.map((tx, idx) => (
                   <tr key={idx}>
-                    <td>{tx.date}</td>
-                    <td>{getMemberName(tx.memberId)}</td>
-                    <td>
+                    <td data-label="Date">{tx.date}</td>
+                    <td data-label="Member">{getMemberName(tx.memberId)}</td>
+                    <td data-label="Type">
                       <span className={`${classes.badge} ${tx.txType === 'Loan Issued' ? classes.badgeWarning : classes.badgeSuccess}`}>
                         {tx.txType}
                       </span>
                     </td>
-                    <td className={tx.txType === 'Loan Issued' ? 'text-danger' : 'text-success'}>
+                    <td data-label="Amount" className={tx.txType === 'Loan Issued' ? 'text-danger' : 'text-success'}>
                       {tx.txType === 'Loan Issued' ? '-' : '+'} UGX {tx.amount.toLocaleString()}
                     </td>
                   </tr>

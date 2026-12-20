@@ -126,15 +126,15 @@ const Savings = () => {
                 .sort((a, b) => new Date(b.date) - new Date(a.date))
                 .map((saving) => (
                   <tr key={saving.id}>
-                    <td>{saving.date}</td>
-                    <td style={{ fontWeight: '500' }}>{getMemberName(saving.memberId)}</td>
-                    <td>{saving.category || 'Savings'}</td>
-                    <td className="text-success" style={{ fontWeight: '600' }}>UGX {Number(saving.amount).toLocaleString()}</td>
-                    <td>
+                    <td data-label="Date">{saving.date}</td>
+                    <td data-label="Member" style={{ fontWeight: '500' }}>{getMemberName(saving.memberId)}</td>
+                    <td data-label="Category">{saving.category || 'Savings'}</td>
+                    <td data-label="Amount" className="text-success" style={{ fontWeight: '600' }}>UGX {Number(saving.amount).toLocaleString()}</td>
+                    <td data-label="Method / ID">
                       <div style={{ fontSize: '0.85rem' }}>{saving.paymentMethod || 'Cash'}</div>
                       {saving.transactionId && <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{saving.transactionId}</div>}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <span style={{
                         background: saving.status === 'Verified' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)',
                         color: saving.status === 'Verified' ? 'var(--success)' : 'var(--warning)',
@@ -143,7 +143,7 @@ const Savings = () => {
                         {saving.status || 'Verified'}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Action">
                       {saving.status === 'Pending' && (
                         <button className="btn btn-sm btn-success" onClick={() => handleVerify(saving.id)}>Verify</button>
                       )}

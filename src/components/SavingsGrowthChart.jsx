@@ -155,7 +155,7 @@ const SavingsGrowthChart = ({ member, savings = [] }) => {
       </div>
 
       {/* Interactive Sliders */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem', background: 'rgba(255,255,255,0.45)', padding: '1rem', borderRadius: '12px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '1rem', background: 'rgba(255,255,255,0.45)', padding: '1rem', borderRadius: '12px' }}>
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.35rem' }}>
             <span>Monthly Deposit</span>
@@ -242,10 +242,10 @@ const SavingsGrowthChart = ({ member, savings = [] }) => {
       </div>
 
       {/* SVG Line Chart */}
-      <div style={{ width: '100%', overflowX: 'auto' }}>
+      <div style={{ width: '100%' }}>
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          style={{ width: '100%', minWidth: '480px', height: 'auto', display: 'block' }}
+          style={{ width: '100%', height: 'auto', display: 'block' }}
           role="img"
           aria-label="Two-year member savings growth projection chart"
         >
@@ -322,7 +322,7 @@ const SavingsGrowthChart = ({ member, savings = [] }) => {
       </div>
 
       {/* 2-Year Milestone Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '1rem' }}>
         <div style={{ background: 'rgba(59,130,246,0.1)', padding: '0.9rem 1rem', borderRadius: '10px' }}>
           <div className="text-muted" style={{ fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
             <CalendarCheck size={14} /> Year-2 Estimate ({consistencyPct}% Pace)

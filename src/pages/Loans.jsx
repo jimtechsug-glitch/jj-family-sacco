@@ -271,17 +271,17 @@ const Loans = () => {
 
                 return (
                   <tr key={loan.id}>
-                    <td>{loan.dateIssued}</td>
-                    <td style={{ fontWeight: '500' }}>{getMemberName(loan.memberId)}</td>
-                    <td>
+                    <td data-label="Date">{loan.dateIssued}</td>
+                    <td data-label="Member" style={{ fontWeight: '500' }}>{getMemberName(loan.memberId)}</td>
+                    <td data-label="Product & Terms">
                       <div style={{ fontWeight: '600' }}>UGX {Number(loan.principal).toLocaleString()}</div>
                       <div className="text-muted" style={{ fontSize: '0.76rem' }}>
                         {loan.productName || 'Standard Loan'} · {loan.interestRate}% · {loan.repaymentMonths} Mo
                       </div>
                     </td>
-                    <td style={{ fontSize: '0.8rem' }}>
+                    <td data-label="Penalties / Due" style={{ fontSize: '0.8rem' }}>
                       {loan.totalPenalties > 0 ? (
-                        <div className="text-danger" style={{ fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                        <div className="text-danger" style={{ fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.25rem', justifyContent: 'flex-end' }}>
                           <ShieldAlert size={14} /> UGX {Number(loan.totalPenalties).toLocaleString()}
                         </div>
                       ) : (
@@ -293,7 +293,7 @@ const Loans = () => {
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <span style={{
                         background:
                           loan.status === 'Active' ? 'rgba(239, 68, 68, 0.2)' :
@@ -311,7 +311,7 @@ const Loans = () => {
                         {loan.status}
                       </span>
                     </td>
-                    <td style={{ fontSize: '0.82rem' }}>
+                    <td data-label="Balance & Details" style={{ fontSize: '0.82rem' }}>
                       <div className="text-muted">{loan.reason}</div>
                       {loan.status === 'Active' && (
                         <>
@@ -327,7 +327,7 @@ const Loans = () => {
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Action">
                       {loan.status === 'Active' && (
                         <button
                           className="btn btn-sm btn-primary"
@@ -427,7 +427,7 @@ const Loans = () => {
                   min="10000"
                 />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '0.75rem' }}>
                 <div className="form-group">
                   <label>Interest Rate (%)</label>
                   <input
@@ -551,7 +551,7 @@ const Loans = () => {
                 <label>Product Name</label>
                 <input type="text" className="form-control" value={newProduct.name} onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })} required placeholder="e.g. Agri-Business Loan" />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.6rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: '0.6rem' }}>
                 <div className="form-group">
                   <label>Interest (%)</label>
                   <input type="number" className="form-control" value={newProduct.interestRate} onChange={(e) => setNewProduct({ ...newProduct, interestRate: Number(e.target.value) })} />

@@ -437,7 +437,7 @@ const Reports = () => {
       </div>
 
       {activeTab === 'agm' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '1.25rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 270px), 1fr))', gap: '1.25rem' }}>
           <div className="glass-panel card">
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <TrendingUp size={26} color="var(--primary)" />
@@ -531,7 +531,7 @@ const Reports = () => {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '1rem' }}>
             <div className="form-group" style={{ margin: 0 }}>
               <label>Net Surplus for FY {selectedYear} (UGX)</label>
               <input
@@ -578,12 +578,12 @@ const Reports = () => {
               <tbody>
                 {computedDividends.rows.map((r) => (
                   <tr key={r.memberId}>
-                    <td style={{ fontWeight: '600' }}>{r.name}</td>
-                    <td>{r.shares}</td>
-                    <td>UGX {Number(r.shareCapital).toLocaleString()}</td>
-                    <td>{r.ownershipPercent}%</td>
-                    <td>UGX {Number(r.savingsBalance).toLocaleString()}</td>
-                    <td className="text-success" style={{ fontWeight: '700' }}>UGX {Number(r.dividendAmount).toLocaleString()}</td>
+                    <td data-label="Member" style={{ fontWeight: '600' }}>{r.name}</td>
+                    <td data-label="Shares">{r.shares}</td>
+                    <td data-label="Share Capital">UGX {Number(r.shareCapital).toLocaleString()}</td>
+                    <td data-label="Ownership">{r.ownershipPercent}%</td>
+                    <td data-label="Verified Savings">UGX {Number(r.savingsBalance).toLocaleString()}</td>
+                    <td data-label="Dividend" className="text-success" style={{ fontWeight: '700' }}>UGX {Number(r.dividendAmount).toLocaleString()}</td>
                   </tr>
                 ))}
               </tbody>
@@ -593,7 +593,7 @@ const Reports = () => {
       )}
 
       {activeTab === 'classic' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 270px), 1fr))', gap: '1.5rem' }}>
           <div className="glass-panel card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '2rem' }}>
             <div style={{ background: 'rgba(59, 130, 246, 0.1)', color: 'var(--primary)', padding: '1rem', borderRadius: '50%', marginBottom: '1rem' }}>
               <FileText size={32} />

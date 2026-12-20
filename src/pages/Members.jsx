@@ -233,7 +233,7 @@ const Members = () => {
             <tbody>
               {filteredMembers.map((member) => (
                 <tr key={member.id}>
-                  <td>
+                  <td data-label="Member">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                       {member.passportPhoto && (
                         <img src={member.passportPhoto} alt={member.name} style={{ width: '34px', height: '34px', borderRadius: '50%', objectFit: 'cover' }} />
@@ -244,7 +244,7 @@ const Members = () => {
                       </div>
                     </div>
                   </td>
-                  <td style={{ fontSize: '0.82rem' }}>
+                  <td data-label="KYC & Kin" style={{ fontSize: '0.82rem' }}>
                     <span style={{
                       background: member.kycStatus === 'Verified' ? 'rgba(16,185,129,0.2)' : member.kycStatus === 'Submitted' ? 'rgba(59,130,246,0.2)' : 'rgba(245,158,11,0.2)',
                       color: member.kycStatus === 'Verified' ? 'var(--success)' : member.kycStatus === 'Submitted' ? 'var(--primary)' : 'var(--warning)',
@@ -259,14 +259,14 @@ const Members = () => {
                       NIN: {member.nationalId || '—'} · Kin: {member.nextOfKin?.fullName || '—'}
                     </div>
                   </td>
-                  <td>
+                  <td data-label="Shares">
                     <div style={{ fontWeight: '600' }}>{member.shares || 0}</div>
                     <div className="text-muted" style={{ fontSize: '0.74rem' }}>UGX {Number(member.shareCapital || (member.shares || 0) * 50000).toLocaleString()}</div>
                   </td>
-                  <td className="text-success">UGX {getMemberSavings(member.id).toLocaleString()}</td>
-                  <td className="text-danger">UGX {getMemberLoansBalance(member.id).toLocaleString()}</td>
-                  <td>
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
+                  <td data-label="Total Savings" className="text-success">UGX {getMemberSavings(member.id).toLocaleString()}</td>
+                  <td data-label="Active Loan Bal" className="text-danger">UGX {getMemberLoansBalance(member.id).toLocaleString()}</td>
+                  <td data-label="Actions">
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                       <button
                         className="btn"
                         style={{ padding: '0.4rem', minWidth: '36px', minHeight: '36px', background: 'rgba(16,185,129,0.12)', color: 'var(--success)' }}
@@ -359,7 +359,7 @@ const Members = () => {
                   required
                 />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '0.75rem' }}>
                 <div className="form-group">
                   <label>National ID (NIN)</label>
                   <input
@@ -403,7 +403,7 @@ const Members = () => {
                   <input type="file" accept="image/*" className="form-control" onChange={handleKycPhoto} />
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '0.75rem' }}>
                 <div className="form-group">
                   <label>National ID (NIN)</label>
                   <input type="text" className="form-control" value={kycMember.nationalId} onChange={(e) => setKycMember({ ...kycMember, nationalId: e.target.value })} />
@@ -438,7 +438,7 @@ const Members = () => {
                 <input type="text" className="form-control" value={kycMember.address} onChange={(e) => setKycMember({ ...kycMember, address: e.target.value })} />
               </div>
               <h3 style={{ marginTop: '0.75rem', marginBottom: '0.5rem' }}>Next-of-Kin Beneficiary</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '0.75rem' }}>
                 <div className="form-group">
                   <label>Full Name</label>
                   <input type="text" className="form-control" value={kycMember.nextOfKin.fullName} onChange={(e) => setKycMember({ ...kycMember, nextOfKin: { ...kycMember.nextOfKin, fullName: e.target.value } })} />

@@ -36,6 +36,7 @@ body {
   background-color: var(--bg-color);
   color: var(--text-primary);
   min-height: 100vh;
+  overflow-x: hidden;
   background-image:
     radial-gradient(at 0% 0%, hsla(210, 100%, 97%, 1) 0, transparent 50%),
     radial-gradient(at 50% 0%, hsla(225, 100%, 95%, 1) 0, transparent 50%),
@@ -103,6 +104,8 @@ p {
 
 .main-content {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   margin-left: var(--sidebar-width);
   padding: 2rem;
   display: flex;
@@ -113,8 +116,8 @@ p {
 @media (max-width: 768px) {
   .main-content {
     margin-left: 0;
-    padding: 4.5rem 1rem 1.5rem; /* Space for the hamburger button */
-    gap: 1.5rem;
+    padding: 4.5rem 0.9rem 2rem; /* Space for the hamburger button */
+    gap: 1.25rem;
   }
 }
 
@@ -268,9 +271,9 @@ table {
   table tr {
     display: grid;
     grid-template-columns: 1fr;
-    margin-bottom: 1rem;
-    padding: 1rem;
-    background: rgba(255, 255, 255, 0.5);
+    margin-bottom: 0.85rem;
+    padding: 0.85rem 1rem;
+    background: rgba(255, 255, 255, 0.55);
     border-radius: 12px;
     border: 1px solid var(--glass-border);
   }
@@ -278,16 +281,35 @@ table {
   table td {
     display: flex;
     justify-content: space-between;
-    align-items: center;
-    padding: 0.5rem 0;
+    align-items: flex-start;
+    gap: 0.75rem;
+    text-align: right;
+    padding: 0.45rem 0;
     border: none;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    word-break: break-word;
+  }
+
+  table td:last-child {
+    border-bottom: none;
+  }
+
+  table td[colspan] {
+    display: block;
+    text-align: center !important;
+    border-bottom: none;
+  }
+
+  table td[colspan]::before {
+    display: none;
   }
 
   table td::before {
     content: attr(data-label);
     font-weight: 600;
     color: var(--text-secondary);
-    margin-right: 0.5rem;
+    text-align: left;
+    flex-shrink: 0;
   }
 }
 
@@ -321,7 +343,12 @@ table tbody tr:hover {
 @media (max-width: 768px) {
   .flex-between {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
+  }
+
+  .flex-between > div:last-child,
+  .flex-between > button {
+    max-width: 100%;
   }
 }
 
