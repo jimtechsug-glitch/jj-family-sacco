@@ -1,6 +1,5 @@
-import React from 'react';
 import { useSacco } from '../context/SaccoContext';
-import { Wallet, Landmark, ArrowUpRight, ArrowDownRight, Users } from 'lucide-react';
+import { Wallet, ArrowUpRight, ArrowDownRight, Users, Award, Bell } from 'lucide-react';
 import classes from './Dashboard.module.css';
 
 const Dashboard = () => {
@@ -8,29 +7,51 @@ const Dashboard = () => {
     members, 
     savings, 
     loans,
-    getTotalSavings, 
+    getTotalSavings,
+    getTotalShareCapital,
     getTotalLoansIssued, 
     getTotalLoanRepayments, 
     getAvailableCash,
-    getMemberName
+    getMemberName,
+    runDueReminders
   } = useSacco();
 
   const totalSavings = getTotalSavings();
-  const totalLoans = getTotalLoansIssued() - getTotalLoanRepayments();
+  const totalShareCapital = getTotalShareCapital();
+  const totalLoans = Math.max(0, getTotalLoansIssued() - getTotalLoanRepayments());
   const availableCash = getAvailableCash();
+  const overdueLoansCount = loans.filter(l => l.status === 'Active' && l.isOverdue).length;
 
   const recentTransactions = [
-    ...savings.filter(s => s.status === 'Verified' && members.some(m => m.id === s.memberId)).map(s => ({ ...s, txType: 'Deposit', amount: Number(s.amount) })),
-    ...loans.filter(l => members.some(m => m.id === l.memberId)).map(l => ({ ...l, txType: 'Loan Issued', amount: Number(l.principal), date: l.dateIssued })),
-  ].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
+    ...savings.filter(s => s.status === 'Verified' && members.some(m => m.id === s.memberId)).map(s => ({ ...s, txType: s.category || 'Deposit', amount: Number(s.amount) })),
+    ...loans.filter(l => (l.status === 'Active' || l.status === 'Paid') && members.some(m => m.id === l.memberId)).map(l => ({ ...l, txType: 'Loan Issued', amount: Number(l.principal), date: l.dateIssued })),
+  ].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 6);
+
+  const handleRunReminders = async () => {
+    try {
+      const res = await runDueReminders();
+      alert(res.message);
+    } catch (err) {
+      alert('Failed to run reminders: ' + err.message);
+    }
+  };
 
   return (
     <div className={`animate-fade-in ${classes.dashboard}`}>
       <div className="flex-between">
         <div>
           <h1>Dashboard Overview</h1>
-          <p className="text-muted">Welcome back to the Family Sacco</p>
+          <p className="text-muted">
+            Welcome back to J&J Family Sacco
+            {overdueLoansCount > 0 && (
+              <> · <strong className="text-danger">{overdueLoansCount} overdue loan(s)</strong></>
+            )}
+          </p>
         </div>
+        <button className="btn btn-primary" onClick={handleRunReminders}>
+          <Bell size={18} />
+          Send Due Reminders
+        </button>
       </div>
 
       <div className={classes.statsGrid}>
@@ -65,6 +86,16 @@ const Dashboard = () => {
         </div>
 
         <div className={`glass-panel card ${classes.statCard}`}>
+          <div className={classes.statIconWrapper} style={{ background: 'rgba(139, 92, 246, 0.2)', color: '#8b5cf6' }}>
+            <Award size={24} />
+          </div>
+          <div>
+            <p className="text-muted">Share Capital</p>
+            <h3>UGX {totalShareCapital.toLocaleString()}</h3>
+          </div>
+        </div>
+
+        <div className={`glass-panel card ${classes.statCard}`}>
           <div className={classes.statIconWrapper} style={{ background: 'rgba(245, 158, 11, 0.2)', color: 'var(--warning)' }}>
             <Users size={24} />
           </div>
@@ -94,12 +125,12 @@ const Dashboard = () => {
                     <td>{tx.date}</td>
                     <td>{getMemberName(tx.memberId)}</td>
                     <td>
-                      <span className={`${classes.badge} ${tx.txType === 'Deposit' ? classes.badgeSuccess : classes.badgeWarning}`}>
+                      <span className={`${classes.badge} ${tx.txType === 'Loan Issued' ? classes.badgeWarning : classes.badgeSuccess}`}>
                         {tx.txType}
                       </span>
                     </td>
-                    <td className={tx.txType === 'Deposit' ? 'text-success' : 'text-danger'}>
-                      {tx.txType === 'Deposit' ? '+' : '-'} UGX {tx.amount.toLocaleString()}
+                    <td className={tx.txType === 'Loan Issued' ? 'text-danger' : 'text-success'}>
+                      {tx.txType === 'Loan Issued' ? '-' : '+'} UGX {tx.amount.toLocaleString()}
                     </td>
                   </tr>
                 ))}

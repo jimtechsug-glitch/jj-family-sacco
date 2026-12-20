@@ -1,14 +1,36 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSacco } from '../context/SaccoContext';
-import { UserPlus, Search, Trash2, Edit2, Eye, EyeOff } from 'lucide-react';
+import { UserPlus, Search, Trash2, Edit2, Eye, EyeOff, FileText, UserCheck, TrendingUp } from 'lucide-react';
 import classes from './Members.module.css';
+import {
+  buildMemberStatementDoc,
+  resizeImageToDataUrl,
+  saveOrPreviewPdf
+} from '../utils/pdfStatements';
+import SavingsGrowthChart from '../components/SavingsGrowthChart';
 
 const Members = () => {
-  const { members, addMember, editMember, removeMember, savings, loans, resetAllData } = useSacco();
+  const {
+    members,
+    addMember,
+    editMember,
+    updateMemberKyc,
+    removeMember,
+    savings,
+    loans,
+    getMemberPersonalSavings,
+    getMemberShareCapital,
+    getMemberLoans,
+    getMemberRecentSavings,
+    resetAllData
+  } = useSacco();
+
   const [showModal, setShowModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [newMember, setNewMember] = useState({ name: '', role: 'Member', phoneNumber: '' });
+  const [kycMember, setKycMember] = useState(null);
+  const [projectionMember, setProjectionMember] = useState(null);
+  const [newMember, setNewMember] = useState({ name: '', role: 'Member', phoneNumber: '', nationalId: '', shares: 0 });
   const [editingMember, setEditingMember] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [newCredentials, setNewCredentials] = useState(null);
@@ -39,13 +61,86 @@ const Members = () => {
       try {
         const addedMember = await addMember(newMember);
         setNewCredentials({ username: addedMember.username, password: addedMember.password, name: addedMember.name });
-        setNewMember({ name: '', role: 'Member', phoneNumber: '' });
+        setNewMember({ name: '', role: 'Member', phoneNumber: '', nationalId: '', shares: 0 });
         setShowModal(false);
       } catch (err) {
         alert('Failed to add member: ' + err.message);
       } finally {
         setIsLoading(false);
       }
+    }
+  };
+
+  const openKycEditor = (member) => {
+    setKycMember({
+      id: member.id,
+      name: member.name,
+      phoneNumber: member.phoneNumber || '',
+      nationalId: member.nationalId || '',
+      dateOfBirth: member.dateOfBirth || '',
+      address: member.address || '',
+      occupation: member.occupation || '',
+      passportPhoto: member.passportPhoto || '',
+      shares: member.shares || 0,
+      kycStatus: member.kycStatus || 'Incomplete',
+      nextOfKin: {
+        fullName: member.nextOfKin?.fullName || '',
+        relationship: member.nextOfKin?.relationship || '',
+        phoneNumber: member.nextOfKin?.phoneNumber || '',
+        nationalId: member.nextOfKin?.nationalId || '',
+        address: member.nextOfKin?.address || ''
+      }
+    });
+  };
+
+  const handleSaveKyc = async (e) => {
+    e.preventDefault();
+    if (!kycMember) return;
+    setIsLoading(true);
+    try {
+      await updateMemberKyc(kycMember.id, {
+        phoneNumber: kycMember.phoneNumber,
+        nationalId: kycMember.nationalId,
+        dateOfBirth: kycMember.dateOfBirth,
+        address: kycMember.address,
+        occupation: kycMember.occupation,
+        passportPhoto: kycMember.passportPhoto,
+        shares: Number(kycMember.shares) || 0,
+        nextOfKin: kycMember.nextOfKin,
+        kycStatus: kycMember.kycStatus
+      });
+      setKycMember(null);
+    } catch (err) {
+      alert('Failed to save KYC profile: ' + err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleKycPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageToDataUrl(file, 240);
+      setKycMember((prev) => ({ ...prev, passportPhoto: dataUrl }));
+    } catch (err) {
+      alert('Invalid image: ' + err.message);
+    }
+  };
+
+  const handleMemberStatement = async (member) => {
+    try {
+      const doc = buildMemberStatementDoc({
+        member,
+        savings: getMemberRecentSavings(member.id),
+        loans: getMemberLoans(member.id),
+        totalSavings: getMemberPersonalSavings(member.id),
+        shareInfo: getMemberShareCapital(member.id)
+      });
+      const safeName = member.name.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+      await saveOrPreviewPdf(doc, `${safeName}_statement.pdf`, false);
+    } catch (err) {
+      alert('Failed to export member statement: ' + err.message);
     }
   };
 
@@ -64,26 +159,28 @@ const Members = () => {
   };
 
   const getMemberSavings = (id) =>
-    savings.filter(s => s.memberId === id).reduce((acc, curr) => acc + Number(curr.amount), 0);
+    savings.filter((s) => s.memberId === id && s.status === 'Verified' && s.category !== 'Shares')
+      .reduce((acc, curr) => acc + Number(curr.amount), 0);
 
-  const getMemberLoans = (id) => {
-    const activeLoans = loans.filter(l => l.memberId === id && l.status === 'Active');
+  const getMemberLoansBalance = (id) => {
+    const activeLoans = loans.filter((l) => l.memberId === id && l.status === 'Active');
     return activeLoans.reduce((acc, curr) => {
-      const balance = curr.principal + (curr.principal * curr.interestRate / 100) - curr.amountPaid;
-      return acc + balance;
+      const bal = curr.remainingBalance ?? (curr.principal + (curr.principal * curr.interestRate / 100) - (curr.amountPaid || 0));
+      return acc + bal;
     }, 0);
   };
 
-  const filteredMembers = members.filter(m =>
-    m.name.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredMembers = members.filter((m) =>
+    m.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (m.nationalId || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
     <div className={`animate-fade-in ${classes.membersPage}`}>
       <div className="flex-between">
         <div>
-          <h1>Family Members</h1>
-          <p className="text-muted">Manage sacco members and view their balances</p>
+          <h1>Members & KYC Profiles</h1>
+          <p className="text-muted">Manage sacco members, shares, national IDs, and next-of-kin beneficiaries</p>
         </div>
         <div style={{ display: 'flex', gap: '0.75rem' }}>
           <button
@@ -97,8 +194,8 @@ const Members = () => {
           >
             Delete All
           </button>
-          <button 
-            className="btn btn-primary" 
+          <button
+            className="btn btn-primary"
             onClick={() => setShowModal(true)}
             disabled={isLoading}
           >
@@ -114,7 +211,7 @@ const Members = () => {
           <input
             type="text"
             className="form-control"
-            placeholder="Search members..."
+            placeholder="Search members by name or NIN..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             style={{ width: '100%', maxWidth: '400px' }}
@@ -125,27 +222,78 @@ const Members = () => {
           <table>
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Role</th>
-                <th>Joined</th>
+                <th>Member</th>
+                <th>KYC & Next of Kin</th>
+                <th>Shares</th>
                 <th>Total Savings</th>
-                <th>Active Loan Balance</th>
+                <th>Active Loan Bal</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filteredMembers.map(member => (
+              {filteredMembers.map((member) => (
                 <tr key={member.id}>
-                  <td style={{ fontWeight: '500' }}>{member.name}</td>
-                  <td><span className={classes.roleBadge}>{member.role}</span></td>
-                  <td>{member.joinedAt}</td>
-                  <td className="text-success">UGX {getMemberSavings(member.id).toLocaleString()}</td>
-                  <td className="text-danger">UGX {getMemberLoans(member.id).toLocaleString()}</td>
                   <td>
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                      {member.passportPhoto && (
+                        <img src={member.passportPhoto} alt={member.name} style={{ width: '34px', height: '34px', borderRadius: '50%', objectFit: 'cover' }} />
+                      )}
+                      <div>
+                        <div style={{ fontWeight: '600' }}>{member.name}</div>
+                        <div className="text-muted" style={{ fontSize: '0.76rem' }}>{member.role} · {member.phoneNumber || 'No phone'}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td style={{ fontSize: '0.82rem' }}>
+                    <span style={{
+                      background: member.kycStatus === 'Verified' ? 'rgba(16,185,129,0.2)' : member.kycStatus === 'Submitted' ? 'rgba(59,130,246,0.2)' : 'rgba(245,158,11,0.2)',
+                      color: member.kycStatus === 'Verified' ? 'var(--success)' : member.kycStatus === 'Submitted' ? 'var(--primary)' : 'var(--warning)',
+                      padding: '0.15rem 0.5rem',
+                      borderRadius: '999px',
+                      fontWeight: '600',
+                      fontSize: '0.75rem'
+                    }}>
+                      {member.kycStatus || 'Incomplete'}
+                    </span>
+                    <div className="text-muted" style={{ fontSize: '0.75rem', marginTop: '0.2rem' }}>
+                      NIN: {member.nationalId || '—'} · Kin: {member.nextOfKin?.fullName || '—'}
+                    </div>
+                  </td>
+                  <td>
+                    <div style={{ fontWeight: '600' }}>{member.shares || 0}</div>
+                    <div className="text-muted" style={{ fontSize: '0.74rem' }}>UGX {Number(member.shareCapital || (member.shares || 0) * 50000).toLocaleString()}</div>
+                  </td>
+                  <td className="text-success">UGX {getMemberSavings(member.id).toLocaleString()}</td>
+                  <td className="text-danger">UGX {getMemberLoansBalance(member.id).toLocaleString()}</td>
+                  <td>
+                    <div style={{ display: 'flex', gap: '0.4rem' }}>
                       <button
                         className="btn"
-                        style={{ padding: '0.4rem', background: 'rgba(59,130,246,0.1)', color: 'var(--primary)' }}
+                        style={{ padding: '0.4rem', minWidth: '36px', minHeight: '36px', background: 'rgba(16,185,129,0.12)', color: 'var(--success)' }}
+                        onClick={() => openKycEditor(member)}
+                        title="KYC & Next-of-Kin Profile"
+                      >
+                        <UserCheck size={16} />
+                      </button>
+                      <button
+                        className="btn"
+                        style={{ padding: '0.4rem', minWidth: '36px', minHeight: '36px', background: 'rgba(59,130,246,0.12)', color: 'var(--primary)' }}
+                        onClick={() => setProjectionMember(member)}
+                        title="2-Year Savings Growth Projection"
+                      >
+                        <TrendingUp size={16} />
+                      </button>
+                      <button
+                        className="btn"
+                        style={{ padding: '0.4rem', minWidth: '36px', minHeight: '36px', background: 'rgba(139,92,246,0.12)', color: '#8b5cf6' }}
+                        onClick={() => handleMemberStatement(member)}
+                        title="Download Member PDF Statement"
+                      >
+                        <FileText size={16} />
+                      </button>
+                      <button
+                        className="btn"
+                        style={{ padding: '0.4rem', minWidth: '36px', minHeight: '36px', background: 'rgba(59,130,246,0.1)', color: 'var(--primary)' }}
                         onClick={() => { setEditingMember({ ...member }); setShowEditModal(true); }}
                         title="Edit Member"
                       >
@@ -153,13 +301,12 @@ const Members = () => {
                       </button>
                       <button
                         className="btn"
-                        style={{ padding: '0.4rem', background: 'rgba(239,68,68,0.1)', color: 'var(--danger)' }}
+                        style={{ padding: '0.4rem', minWidth: '36px', minHeight: '36px', background: 'rgba(239,68,68,0.1)', color: 'var(--danger)' }}
                         onClick={() => setConfirmDelete(member)}
                         title="Remove Member"
                       >
                         <Trash2 size={16} />
                       </button>
-
                     </div>
                   </td>
                 </tr>
@@ -203,7 +350,7 @@ const Members = () => {
                 </select>
               </div>
               <div className="form-group">
-                <label>Phone Number (Registered Airtel Number)</label>
+                <label>Phone Number (Registered Mobile Money Number)</label>
                 <input
                   type="text" className="form-control"
                   value={newMember.phoneNumber}
@@ -212,9 +359,106 @@ const Members = () => {
                   required
                 />
               </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div className="form-group">
+                  <label>National ID (NIN)</label>
+                  <input
+                    type="text" className="form-control"
+                    value={newMember.nationalId}
+                    onChange={(e) => setNewMember({ ...newMember, nationalId: e.target.value })}
+                    placeholder="Optional"
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Initial Shares (50k ea)</label>
+                  <input
+                    type="number" min="0" className="form-control"
+                    value={newMember.shares}
+                    onChange={(e) => setNewMember({ ...newMember, shares: e.target.value })}
+                  />
+                </div>
+              </div>
               <div className={classes.modalActions}>
                 <button type="button" className="btn" onClick={() => setShowModal(false)}>Cancel</button>
                 <button type="submit" className="btn btn-primary">Save Member</button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ── KYC & Next-of-Kin Modal ── */}
+      {kycMember && createPortal(
+        <div className={classes.modalOverlay}>
+          <div className={`glass-panel ${classes.modal}`} style={{ maxWidth: '540px' }}>
+            <h2>KYC & Next-of-Kin — {kycMember.name}</h2>
+            <form onSubmit={handleSaveKyc}>
+              <div className="form-group">
+                <label>Passport Photo</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  {kycMember.passportPhoto && (
+                    <img src={kycMember.passportPhoto} alt="Passport" style={{ width: '56px', height: '56px', borderRadius: '8px', objectFit: 'cover' }} />
+                  )}
+                  <input type="file" accept="image/*" className="form-control" onChange={handleKycPhoto} />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div className="form-group">
+                  <label>National ID (NIN)</label>
+                  <input type="text" className="form-control" value={kycMember.nationalId} onChange={(e) => setKycMember({ ...kycMember, nationalId: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label>Date of Birth</label>
+                  <input type="date" className="form-control" value={kycMember.dateOfBirth} onChange={(e) => setKycMember({ ...kycMember, dateOfBirth: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label>Phone Number</label>
+                  <input type="text" className="form-control" value={kycMember.phoneNumber} onChange={(e) => setKycMember({ ...kycMember, phoneNumber: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label>Shares Held (UGX 50,000/share)</label>
+                  <input type="number" min="0" className="form-control" value={kycMember.shares} onChange={(e) => setKycMember({ ...kycMember, shares: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label>Occupation</label>
+                  <input type="text" className="form-control" value={kycMember.occupation} onChange={(e) => setKycMember({ ...kycMember, occupation: e.target.value })} />
+                </div>
+                <div className="form-group">
+                  <label>KYC Verification Status</label>
+                  <select className="form-control" value={kycMember.kycStatus} onChange={(e) => setKycMember({ ...kycMember, kycStatus: e.target.value })}>
+                    <option value="Incomplete">Incomplete</option>
+                    <option value="Submitted">Submitted</option>
+                    <option value="Verified">Verified</option>
+                  </select>
+                </div>
+              </div>
+              <div className="form-group">
+                <label>Address</label>
+                <input type="text" className="form-control" value={kycMember.address} onChange={(e) => setKycMember({ ...kycMember, address: e.target.value })} />
+              </div>
+              <h3 style={{ marginTop: '0.75rem', marginBottom: '0.5rem' }}>Next-of-Kin Beneficiary</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div className="form-group">
+                  <label>Full Name</label>
+                  <input type="text" className="form-control" value={kycMember.nextOfKin.fullName} onChange={(e) => setKycMember({ ...kycMember, nextOfKin: { ...kycMember.nextOfKin, fullName: e.target.value } })} />
+                </div>
+                <div className="form-group">
+                  <label>Relationship</label>
+                  <input type="text" className="form-control" value={kycMember.nextOfKin.relationship} onChange={(e) => setKycMember({ ...kycMember, nextOfKin: { ...kycMember.nextOfKin, relationship: e.target.value } })} />
+                </div>
+                <div className="form-group">
+                  <label>Phone Number</label>
+                  <input type="text" className="form-control" value={kycMember.nextOfKin.phoneNumber} onChange={(e) => setKycMember({ ...kycMember, nextOfKin: { ...kycMember.nextOfKin, phoneNumber: e.target.value } })} />
+                </div>
+                <div className="form-group">
+                  <label>National ID</label>
+                  <input type="text" className="form-control" value={kycMember.nextOfKin.nationalId} onChange={(e) => setKycMember({ ...kycMember, nextOfKin: { ...kycMember.nextOfKin, nationalId: e.target.value } })} />
+                </div>
+              </div>
+              <div className={classes.modalActions}>
+                <button type="button" className="btn" onClick={() => setKycMember(null)}>Cancel</button>
+                <button type="submit" className="btn btn-success" disabled={isLoading}>Save KYC Profile</button>
               </div>
             </form>
           </div>
@@ -251,7 +495,7 @@ const Members = () => {
                 </select>
               </div>
               <div className="form-group">
-                <label>Phone Number (Registered Airtel Number)</label>
+                <label>Phone Number (Registered Airtel/MTN Number)</label>
                 <input
                   type="text" className="form-control"
                   value={editingMember.phoneNumber}
@@ -273,7 +517,7 @@ const Members = () => {
                 <label>Password</label>
                 <div className={classes.passwordWrapper}>
                   <input
-                    type={showPassword ? "text" : "password"} 
+                    type={showPassword ? 'text' : 'password'}
                     className="form-control"
                     value={editingMember.password}
                     onChange={(e) => setEditingMember({ ...editingMember, password: e.target.value })}
@@ -284,7 +528,7 @@ const Members = () => {
                     type="button"
                     className={classes.visibilityToggle}
                     onClick={() => setShowPassword(!showPassword)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                   </button>
@@ -322,6 +566,23 @@ const Members = () => {
                 Yes, Remove
               </button>
             </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ── 2-Year Savings Growth Projection Modal ── */}
+      {projectionMember && createPortal(
+        <div className={classes.modalOverlay}>
+          <div className={`glass-panel ${classes.modal}`} style={{ maxWidth: '820px' }}>
+            <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
+              <h2 style={{ margin: 0 }}>{projectionMember.name} — Savings Projection</h2>
+              <button type="button" className="btn" onClick={() => setProjectionMember(null)}>Close</button>
+            </div>
+            <SavingsGrowthChart
+              member={projectionMember}
+              savings={getMemberRecentSavings(projectionMember.id)}
+            />
           </div>
         </div>,
         document.body

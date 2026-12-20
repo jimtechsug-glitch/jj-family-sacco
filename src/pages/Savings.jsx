@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSacco } from '../context/SaccoContext';
-import { Wallet, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 
 const getTodayDate = () => {
   const now = new Date();
@@ -15,11 +15,11 @@ const Savings = () => {
   const { savings, members, getMemberName, addSaving, verifySaving } = useSacco();
   const [showModal, setShowModal] = useState(false);
   const [activeTab, setActiveTab] = useState('all'); // 'all' or 'pending'
-  const [newSaving, setNewSaving] = useState({ memberId: '', date: getTodayDate(), amount: '' });
+  const [newSaving, setNewSaving] = useState({ memberId: '', date: getTodayDate(), category: 'Savings', amount: '' });
   const [isLoading, setIsLoading] = useState(false);
 
   const openModal = () => {
-    setNewSaving({ memberId: '', date: getTodayDate(), amount: '' });
+    setNewSaving({ memberId: '', date: getTodayDate(), category: 'Savings', amount: '' });
     setShowModal(true);
   };
 
@@ -29,7 +29,7 @@ const Savings = () => {
       setIsLoading(true);
       try {
         await addSaving({ ...newSaving, type: 'Deposit' });
-        setNewSaving({ memberId: '', date: getTodayDate(), amount: '' });
+        setNewSaving({ memberId: '', date: getTodayDate(), category: 'Savings', amount: '' });
         setShowModal(false);
       } catch (err) {
         alert('Failed to record saving: ' + err.message);
@@ -49,22 +49,31 @@ const Savings = () => {
     }
   };
 
-  const filteredSavings = activeTab === 'pending' 
-    ? savings.filter(s => s.status === 'Pending')
+  const filteredSavings = activeTab === 'pending'
+    ? savings.filter((s) => s.status === 'Pending')
     : savings;
 
   const totalSavings = savings
-    .filter(s => s.status === 'Verified')
+    .filter((s) => s.status === 'Verified' && s.category !== 'Shares')
     .reduce((acc, curr) => acc + Number(curr.amount), 0);
 
-  const pendingCount = savings.filter(s => s.status === 'Pending').length;
+  const totalShareInflows = savings
+    .filter((s) => s.status === 'Verified' && s.category === 'Shares')
+    .reduce((acc, curr) => acc + Number(curr.amount), 0);
+
+  const pendingCount = savings.filter((s) => s.status === 'Pending').length;
 
   return (
     <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       <div className="flex-between">
         <div>
-          <h1>Savings & Deposits</h1>
-          <p className="text-muted">Total Verified Savings: <strong className="text-success">UGX {totalSavings.toLocaleString()}</strong></p>
+          <h1>Savings, Shares & Deposits</h1>
+          <p className="text-muted">
+            Verified Savings: <strong className="text-success">UGX {totalSavings.toLocaleString()}</strong>
+            {totalShareInflows > 0 && (
+              <> · Share Purchases: <strong style={{ color: 'var(--primary)' }}>UGX {totalShareInflows.toLocaleString()}</strong></>
+            )}
+          </p>
         </div>
         <button className="btn btn-primary" onClick={openModal} disabled={isLoading}>
           <Plus size={18} />
@@ -73,19 +82,19 @@ const Savings = () => {
       </div>
 
       <div style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '0.5rem' }}>
-        <button 
+        <button
           onClick={() => setActiveTab('all')}
-          style={{ 
+          style={{
             background: 'none', border: 'none', color: activeTab === 'all' ? 'var(--primary)' : 'var(--text-secondary)',
             fontWeight: activeTab === 'all' ? '700' : '500', cursor: 'pointer', padding: '0.5rem 1rem',
             borderBottom: activeTab === 'all' ? '2px solid var(--primary)' : 'none'
           }}
         >
-          All Savings
+          All Entries
         </button>
-        <button 
+        <button
           onClick={() => setActiveTab('pending')}
-          style={{ 
+          style={{
             background: 'none', border: 'none', color: activeTab === 'pending' ? 'var(--warning)' : 'var(--text-secondary)',
             fontWeight: activeTab === 'pending' ? '700' : '500', cursor: 'pointer', padding: '0.5rem 1rem',
             borderBottom: activeTab === 'pending' ? '2px solid var(--warning)' : 'none',
@@ -103,6 +112,7 @@ const Savings = () => {
               <tr>
                 <th>Date</th>
                 <th>Member</th>
+                <th>Category</th>
                 <th>Amount</th>
                 <th>Method / ID</th>
                 <th>Status</th>
@@ -114,34 +124,35 @@ const Savings = () => {
                 .slice()
                 .reverse()
                 .sort((a, b) => new Date(b.date) - new Date(a.date))
-                .map(saving => (
-                <tr key={saving.id}>
-                  <td>{saving.date}</td>
-                  <td style={{ fontWeight: '500' }}>{getMemberName(saving.memberId)}</td>
-                  <td className="text-success" style={{ fontWeight: '600' }}>UGX {Number(saving.amount).toLocaleString()}</td>
-                  <td>
-                    <div style={{ fontSize: '0.85rem' }}>{saving.paymentMethod || 'Cash'}</div>
-                    {saving.transactionId && <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{saving.transactionId}</div>}
-                  </td>
-                  <td>
-                    <span style={{ 
-                      background: saving.status === 'Verified' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)', 
-                      color: saving.status === 'Verified' ? 'var(--success)' : 'var(--warning)', 
-                      padding: '0.25rem 0.75rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '600'
-                    }}>
-                      {saving.status || 'Verified'}
-                    </span>
-                  </td>
-                  <td>
-                    {saving.status === 'Pending' && (
-                      <button className="btn btn-sm btn-success" onClick={() => handleVerify(saving.id)}>Verify</button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                .map((saving) => (
+                  <tr key={saving.id}>
+                    <td>{saving.date}</td>
+                    <td style={{ fontWeight: '500' }}>{getMemberName(saving.memberId)}</td>
+                    <td>{saving.category || 'Savings'}</td>
+                    <td className="text-success" style={{ fontWeight: '600' }}>UGX {Number(saving.amount).toLocaleString()}</td>
+                    <td>
+                      <div style={{ fontSize: '0.85rem' }}>{saving.paymentMethod || 'Cash'}</div>
+                      {saving.transactionId && <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{saving.transactionId}</div>}
+                    </td>
+                    <td>
+                      <span style={{
+                        background: saving.status === 'Verified' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)',
+                        color: saving.status === 'Verified' ? 'var(--success)' : 'var(--warning)',
+                        padding: '0.25rem 0.75rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '600'
+                      }}>
+                        {saving.status || 'Verified'}
+                      </span>
+                    </td>
+                    <td>
+                      {saving.status === 'Pending' && (
+                        <button className="btn btn-sm btn-success" onClick={() => handleVerify(saving.id)}>Verify</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
               {filteredSavings.length === 0 && (
                 <tr>
-                  <td colSpan="6" style={{ textAlign: 'center', padding: '3rem' }}>No {activeTab === 'pending' ? 'pending' : ''} savings records found.</td>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '3rem' }}>No {activeTab === 'pending' ? 'pending' : ''} savings records found.</td>
                 </tr>
               )}
             </tbody>
@@ -179,35 +190,46 @@ const Savings = () => {
             <form onSubmit={handleAddSaving}>
               <div className="form-group">
                 <label>Member</label>
-                <select 
+                <select
                   className="form-control"
                   value={newSaving.memberId}
-                  onChange={(e) => setNewSaving({...newSaving, memberId: e.target.value})}
+                  onChange={(e) => setNewSaving({ ...newSaving, memberId: e.target.value })}
                   required
                 >
                   <option value="" disabled>Select Member</option>
-                  {members.map(m => (
+                  {members.map((m) => (
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>
               </div>
               <div className="form-group">
                 <label>Date</label>
-                <input 
-                  type="date" 
-                  className="form-control" 
+                <input
+                  type="date"
+                  className="form-control"
                   value={newSaving.date}
-                  onChange={(e) => setNewSaving({...newSaving, date: e.target.value})}
+                  onChange={(e) => setNewSaving({ ...newSaving, date: e.target.value })}
                   required
                 />
               </div>
               <div className="form-group">
+                <label>Contribution Type</label>
+                <select
+                  className="form-control"
+                  value={newSaving.category}
+                  onChange={(e) => setNewSaving({ ...newSaving, category: e.target.value })}
+                >
+                  <option value="Savings">Monthly Savings Deposit</option>
+                  <option value="Shares">Share Capital Purchase (UGX 50,000 / share)</option>
+                </select>
+              </div>
+              <div className="form-group">
                 <label>Amount (UGX)</label>
-                <input 
-                  type="number" 
-                  className="form-control" 
+                <input
+                  type="number"
+                  className="form-control"
                   value={newSaving.amount}
-                  onChange={(e) => setNewSaving({...newSaving, amount: e.target.value})}
+                  onChange={(e) => setNewSaving({ ...newSaving, amount: e.target.value })}
                   required
                   min="1000"
                 />

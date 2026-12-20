@@ -10,10 +10,17 @@ import authRoutes from './routes/auth.js';
 import membersRoutes from './routes/members.js';
 import savingsRoutes from './routes/savings.js';
 import loansRoutes from './routes/loans.js';
+import paymentsRoutes from './routes/payments.js';
+import notificationsRoutes from './routes/notifications.js';
+import reportsRoutes from './routes/reports.js';
+import { ensureDefaultLoanProducts } from './services/loanEngine.js';
+import { runDueReminders } from './services/notificationService.js';
+import { createRateLimiter, sanitizeInputs, securityHeaders } from './middleware/security.js';
 
 dotenv.config();
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/jj-sacco';
 const __filename = fileURLToPath(import.meta.url);
@@ -30,7 +37,8 @@ const allowedOrigins = [
   'https://localhost'
 ];
 
-// Middleware
+// Security & Middleware
+app.use(securityHeaders);
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
@@ -40,23 +48,56 @@ app.use(cors({
     ) {
       return callback(null, true);
     }
-    return callback(new Error(`Not allowed by CORS: ${origin}`));
+    return callback(new Error('Not allowed by CORS'));
   },
+  allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true
 }));
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
+app.use(bodyParser.json({ limit: '5mb' }));
+app.use(bodyParser.urlencoded({ extended: true, limit: '5mb' }));
+app.use(sanitizeInputs);
+
+const authLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  message: 'Too many login attempts. Please wait 15 minutes and try again.'
+});
+const paymentLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  message: 'Too many payment requests. Please wait a moment and try again.'
+});
 
 // Connect to MongoDB
 mongoose.connect(MONGODB_URI)
-  .then(() => console.log('✅ MongoDB Connected'))
+  .then(async () => {
+    console.log('✅ MongoDB Connected');
+    try {
+      await ensureDefaultLoanProducts();
+      await runDueReminders();
+    } catch (e) {
+      console.error('Startup initialization error:', e.message);
+    }
+  })
   .catch(err => console.error('❌ MongoDB Connection Error:', err));
 
+// Schedule automated installment & savings reminder sweep every 12 hours
+setInterval(() => {
+  if (mongoose.connection.readyState === 1) {
+    runDueReminders().catch((err) => console.error('Reminder sweep error:', err.message));
+  }
+}, 12 * 60 * 60 * 1000);
+
 // Routes
+app.use('/api/auth/login', authLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/members', membersRoutes);
 app.use('/api/savings', savingsRoutes);
 app.use('/api/loans', loansRoutes);
+app.use('/api/payments/flutterwave/initiate', paymentLimiter);
+app.use('/api/payments', paymentsRoutes);
+app.use('/api/notifications', notificationsRoutes);
+app.use('/api/reports', reportsRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -74,16 +115,17 @@ if (fs.existsSync(distPath)) {
   });
 }
 
-// Error handling middleware
-app.use((err, req, res, next) => {
-  console.error('Error:', err);
-  res.status(err.status || 500).json({
-    error: err.message || 'Internal server error'
+// Error handling middleware (avoid leaking internal stack traces/secrets in production)
+app.use((err, req, res, _next) => {
+  console.error('Error:', err.message);
+  const status = err.status || 500;
+  res.status(status).json({
+    error: status < 500 ? err.message : 'Internal server error'
   });
 });
 
 // Start server
 app.listen(PORT, () => {
   console.log(`🚀 SACCO Backend running on http://localhost:${PORT}`);
-  console.log(`📡 CORS enabled for production domains`);
+  console.log('📡 Security headers, RBAC, and input sanitization active');
 });

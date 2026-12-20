@@ -37,7 +37,10 @@ const fetchAPI = async (endpoint, options = {}) => {
   });
 
   if (!response.ok) {
-    const error = await response.json();
+    if (response.status === 401 && !endpoint.startsWith('/auth/login')) {
+      clearToken();
+    }
+    const error = await response.json().catch(() => ({}));
     throw new Error(error.error || `API Error: ${response.status}`);
   }
 
@@ -56,6 +59,8 @@ export const authAPI = {
     return data.user;
   },
 
+  me: async () => fetchAPI('/auth/me'),
+
   logout: async () => {
     clearToken();
     return fetchAPI('/auth/logout', { method: 'POST' });
@@ -72,18 +77,14 @@ export const authAPI = {
 // ==================== MEMBERS ENDPOINTS ====================
 
 export const membersAPI = {
-  getAll: async () => {
-    return fetchAPI('/members');
-  },
+  getAll: async () => fetchAPI('/members'),
 
-  getById: async (id) => {
-    return fetchAPI(`/members/${id}`);
-  },
+  getById: async (id) => fetchAPI(`/members/${id}`),
 
-  create: async (name, role = 'Member', phoneNumber = '') => {
+  create: async (name, role = 'Member', phoneNumber = '', extra = {}) => {
     return fetchAPI('/members', {
       method: 'POST',
-      body: JSON.stringify({ name, role, phoneNumber }),
+      body: JSON.stringify({ name, role, phoneNumber, ...extra }),
     });
   },
 
@@ -94,101 +95,155 @@ export const membersAPI = {
     });
   },
 
-  delete: async (id) => {
-    return fetchAPI(`/members/${id}`, {
-      method: 'DELETE',
+  updateKyc: async (id, kycData) => {
+    return fetchAPI(`/members/${id}/kyc`, {
+      method: 'PUT',
+      body: JSON.stringify(kycData),
     });
   },
+
+  delete: async (id) => fetchAPI(`/members/${id}`, { method: 'DELETE' }),
 };
 
 // ==================== SAVINGS ENDPOINTS ====================
 
 export const savingsAPI = {
-  getAll: async () => {
-    return fetchAPI('/savings');
-  },
+  getAll: async () => fetchAPI('/savings'),
 
-  getByMember: async (memberId) => {
-    return fetchAPI(`/savings/member/${memberId}`);
-  },
+  getByMember: async (memberId) => fetchAPI(`/savings/member/${memberId}`),
 
-  create: async (memberId, amount, date) => {
+  create: async (memberId, amount, date, category = 'Savings') => {
     return fetchAPI('/savings', {
       method: 'POST',
-      body: JSON.stringify({ memberId, amount, date }),
+      body: JSON.stringify({ memberId, amount, date, category }),
     });
   },
 
-  getTotal: async () => {
-    return fetchAPI('/savings/stats/total');
-  },
-  
-  verify: async (id) => {
-    return fetchAPI(`/savings/${id}/verify`, {
-      method: 'PATCH',
-    });
-  },
+  getTotal: async () => fetchAPI('/savings/stats/total'),
+
+  verify: async (id) => fetchAPI(`/savings/${id}/verify`, { method: 'PATCH' }),
 };
 
 // ==================== LOANS ENDPOINTS ====================
 
 export const loansAPI = {
-  getAll: async () => {
-    return fetchAPI('/loans');
+  getAll: async () => fetchAPI('/loans'),
+
+  getByMember: async (memberId) => fetchAPI(`/loans/member/${memberId}`),
+
+  getProducts: async () => fetchAPI('/loans/products'),
+
+  createProduct: async (productData) => {
+    return fetchAPI('/loans/products', {
+      method: 'POST',
+      body: JSON.stringify(productData),
+    });
   },
 
-  getByMember: async (memberId) => {
-    return fetchAPI(`/loans/member/${memberId}`);
+  updateProduct: async (id, updates) => {
+    return fetchAPI(`/loans/products/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    });
   },
 
-  create: async (memberId, principal, interestRate, repaymentMonths, reason = '', status = 'Active') => {
+  getGuarantorRequests: async (memberId) => fetchAPI(`/loans/guarantor-requests/${memberId}`),
+
+  respondGuarantor: async (loanId, memberId, decision, note = '') => {
+    return fetchAPI(`/loans/${loanId}/guarantor-respond`, {
+      method: 'PATCH',
+      body: JSON.stringify({ memberId, decision, note }),
+    });
+  },
+
+  create: async (loanDataOrMemberId, principal, interestRate, repaymentMonths, reason = '', status = 'Active', guarantorIds = [], productId = null) => {
+    const payload = typeof loanDataOrMemberId === 'object'
+      ? loanDataOrMemberId
+      : { memberId: loanDataOrMemberId, principal, interestRate, repaymentMonths, reason, status, guarantorIds, productId };
     return fetchAPI('/loans', {
       method: 'POST',
-      body: JSON.stringify({ memberId, principal, interestRate, repaymentMonths, reason, status }),
+      body: JSON.stringify(payload),
     });
   },
 
-  approve: async (id) => {
-    return fetchAPI(`/loans/${id}/approve`, {
-      method: 'PATCH',
-    });
-  },
+  approve: async (id) => fetchAPI(`/loans/${id}/approve`, { method: 'PATCH' }),
 
-  reject: async (id) => {
-    return fetchAPI(`/loans/${id}/reject`, {
-      method: 'PATCH',
-    });
-  },
+  reject: async (id) => fetchAPI(`/loans/${id}/reject`, { method: 'PATCH' }),
 
-  recordRepayment: async (loanId, amount) => {
+  recordRepayment: async (loanId, amount, paymentMethod = 'Cash', transactionId = '') => {
     return fetchAPI(`/loans/${loanId}/repayment`, {
       method: 'POST',
-      body: JSON.stringify({ amount }),
+      body: JSON.stringify({ amount, paymentMethod, transactionId }),
     });
   },
 
-  getTotalIssued: async () => {
-    return fetchAPI('/loans/stats/total-issued');
-  },
+  getTotalIssued: async () => fetchAPI('/loans/stats/total-issued'),
 
-  getTotalRepayments: async () => {
-    return fetchAPI('/loans/stats/total-repayments');
-  },
+  getTotalRepayments: async () => fetchAPI('/loans/stats/total-repayments'),
 };
 
-// ==================== AIRTEL MONEY ENDPOINT ====================
+// ==================== MOBILE MONEY & FLUTTERWAVE ENDPOINTS ====================
 
 export const airtelMoneyAPI = {
-  processPayment: async (memberId, amount, memberPhoneNumber, transactionId) => {
+  processPayment: async (memberId, amount, memberPhoneNumber, transactionId, category = 'Savings') => {
     return fetchAPI('/members/airtel-money', {
       method: 'POST',
-      body: JSON.stringify({ 
-        memberId, 
+      body: JSON.stringify({
+        memberId,
         amount,
         memberPhoneNumber,
         transactionId,
-        targetNumber: '0754591456'
+        category,
+        targetNumber: '0754591456',
       }),
+    });
+  },
+};
+
+export const paymentsAPI = {
+  getAll: async () => fetchAPI('/payments'),
+
+  getByMember: async (memberId) => fetchAPI(`/payments/member/${memberId}`),
+
+  initiateFlutterwave: async (payload) => {
+    return fetchAPI('/payments/flutterwave/initiate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  verifyFlutterwave: async (txRef) => {
+    return fetchAPI('/payments/flutterwave/verify', {
+      method: 'POST',
+      body: JSON.stringify({ txRef }),
+    });
+  },
+};
+
+// ==================== NOTIFICATIONS ENDPOINTS ====================
+
+export const notificationsAPI = {
+  getForRecipient: async (recipientId) => fetchAPI(`/notifications/${recipientId}`),
+
+  markRead: async (id) => fetchAPI(`/notifications/${id}/read`, { method: 'PATCH' }),
+
+  markAllRead: async (recipientId) => fetchAPI(`/notifications/read-all/${recipientId}`, { method: 'PATCH' }),
+
+  runReminders: async () => fetchAPI('/notifications/run-reminders', { method: 'POST' }),
+};
+
+// ==================== AGM & DIVIDEND REPORTS ENDPOINTS ====================
+
+export const reportsAPI = {
+  getAgmReport: async (year, payoutRatio = 70) => {
+    const params = new URLSearchParams({ year: String(year), payoutRatio: String(payoutRatio) });
+    return fetchAPI(`/reports/agm?${params.toString()}`);
+  },
+
+  distributeDividends: async (year, distributions) => {
+    return fetchAPI('/reports/dividends/distribute', {
+      method: 'POST',
+      body: JSON.stringify({ year, distributions }),
     });
   },
 };
