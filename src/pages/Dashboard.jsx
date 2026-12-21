@@ -16,6 +16,8 @@ const Dashboard = () => {
     runDueReminders
   } = useSacco();
 
+  const approvedMembers = members.filter(m => (m.membershipStatus || 'Approved') === 'Approved');
+  const pendingMembersCount = members.filter(m => m.membershipStatus === 'Pending').length;
   const totalSavings = getTotalSavings();
   const totalShareCapital = getTotalShareCapital();
   const totalLoans = Math.max(0, getTotalLoansIssued() - getTotalLoanRepayments());
@@ -45,6 +47,9 @@ const Dashboard = () => {
             Welcome back to J&J Family Sacco
             {overdueLoansCount > 0 && (
               <> · <strong className="text-danger">{overdueLoansCount} overdue loan(s)</strong></>
+            )}
+            {pendingMembersCount > 0 && (
+              <> · <strong className="text-warning">{pendingMembersCount} pending member approval(s)</strong></>
             )}
           </p>
         </div>
@@ -101,7 +106,7 @@ const Dashboard = () => {
           </div>
           <div>
             <p className="text-muted">Total Members</p>
-            <h3>{members.length}</h3>
+            <h3>{approvedMembers.length}</h3>
           </div>
         </div>
       </div>

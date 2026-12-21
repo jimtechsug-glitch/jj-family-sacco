@@ -13,8 +13,11 @@ import loansRoutes from './routes/loans.js';
 import paymentsRoutes from './routes/payments.js';
 import notificationsRoutes from './routes/notifications.js';
 import reportsRoutes from './routes/reports.js';
+import withdrawalsRoutes from './routes/withdrawals.js';
+import contingentRoutes from './routes/contingent.js';
 import { ensureDefaultLoanProducts } from './services/loanEngine.js';
 import { runDueReminders } from './services/notificationService.js';
+import { runContingentFundDeductions } from './services/saccoFinance.js';
 import { createRateLimiter, sanitizeInputs, securityHeaders } from './middleware/security.js';
 
 dotenv.config();
@@ -74,6 +77,7 @@ mongoose.connect(MONGODB_URI)
     console.log('✅ MongoDB Connected');
     try {
       await ensureDefaultLoanProducts();
+      await runContingentFundDeductions();
       await runDueReminders();
     } catch (e) {
       console.error('Startup initialization error:', e.message);
@@ -81,19 +85,23 @@ mongoose.connect(MONGODB_URI)
   })
   .catch(err => console.error('❌ MongoDB Connection Error:', err));
 
-// Schedule automated installment & savings reminder sweep every 12 hours
+// Schedule automated installment, savings reminder & monthly contingent fee sweep every 12 hours
 setInterval(() => {
   if (mongoose.connection.readyState === 1) {
+    runContingentFundDeductions().catch((err) => console.error('Contingent sweep error:', err.message));
     runDueReminders().catch((err) => console.error('Reminder sweep error:', err.message));
   }
 }, 12 * 60 * 60 * 1000);
 
 // Routes
 app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/members', membersRoutes);
 app.use('/api/savings', savingsRoutes);
 app.use('/api/loans', loansRoutes);
+app.use('/api/withdrawals', withdrawalsRoutes);
+app.use('/api/contingent-fund', contingentRoutes);
 app.use('/api/payments/flutterwave/initiate', paymentLimiter);
 app.use('/api/payments', paymentsRoutes);
 app.use('/api/notifications', notificationsRoutes);

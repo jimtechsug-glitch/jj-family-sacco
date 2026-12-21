@@ -23,7 +23,8 @@ const memberSchema = new mongoose.Schema({
   occupation: { type: String, default: '' },
   passportPhoto: { type: String, default: '' },
   nextOfKin: { type: nextOfKinSchema, default: () => ({}) },
-  kycStatus: { type: String, enum: ['Incomplete', 'Submitted', 'Verified'], default: 'Incomplete' }
+  kycStatus: { type: String, enum: ['Incomplete', 'Submitted', 'Verified'], default: 'Incomplete' },
+  membershipStatus: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Approved' }
 });
 
 export default mongoose.model('Member', memberSchema);

@@ -2,7 +2,12 @@ import express from 'express';
 import Member from '../models/Member.js';
 import Savings from '../models/Savings.js';
 import Loan from '../models/Loan.js';
+import Withdrawal from '../models/Withdrawal.js';
 import { dispatchNotification } from '../services/notificationService.js';
+import {
+  buildMemberSavingsBalanceMap,
+  MIN_GUARANTOR_SAVINGS
+} from '../services/saccoFinance.js';
 import {
   hashPassword,
   isValidObjectId,
@@ -34,15 +39,20 @@ const serializeMember = (m) => ({
     nationalId: '',
     address: ''
   },
-  kycStatus: m.kycStatus || 'Incomplete'
+  kycStatus: m.kycStatus || 'Incomplete',
+  membershipStatus: m.membershipStatus || 'Approved'
 });
 
-const serializeDirectoryMember = (m) => ({
-  id: String(m._id),
-  name: m.name,
-  role: m.role,
-  joinedAt: (m.joinedDate || new Date()).toISOString().split('T')[0]
-});
+const serializeDirectoryMember = (m, balEntry = null) => {
+  const netSavings = balEntry ? balEntry.netSavings : 0;
+  return {
+    id: String(m._id),
+    name: m.name,
+    role: m.role,
+    joinedAt: (m.joinedDate || new Date()).toISOString().split('T')[0],
+    eligibleAsGuarantor: netSavings >= MIN_GUARANTOR_SAVINGS
+  };
+};
 
 // Helper function to generate credentials
 const generateCredentials = (name) => {
@@ -51,17 +61,39 @@ const generateCredentials = (name) => {
   return { username, password };
 };
 
-// GET /api/members - Admin gets full profiles; Members get own full profile + minimal guarantor directory
+// GET /api/members - Admin gets full profiles; Members get own full profile + guarantor eligibility directory
 router.get('/', requireAuth, async (req, res) => {
   try {
-    const members = await Member.find();
+    const [members, balanceMap] = await Promise.all([
+      Member.find(),
+      buildMemberSavingsBalanceMap()
+    ]);
     if (req.user.role === 'Admin') {
-      return res.json(members.map(serializeMember));
+      return res.json(members.map((m) => {
+        const bal = balanceMap.get(String(m._id));
+        return {
+          ...serializeMember(m),
+          netSavings: bal ? bal.netSavings : 0,
+          contributionMonthsCount: bal ? bal.months.size : 0,
+          eligibleAsGuarantor: (bal ? bal.netSavings : 0) >= MIN_GUARANTOR_SAVINGS
+        };
+      }));
     }
     return res.json(
-      members.map((m) =>
-        String(m._id) === String(req.user.id) ? serializeMember(m) : serializeDirectoryMember(m)
-      )
+      members
+        .filter((m) => String(m._id) === String(req.user.id) || (m.membershipStatus || 'Approved') === 'Approved')
+        .map((m) => {
+          const bal = balanceMap.get(String(m._id));
+          if (String(m._id) === String(req.user.id)) {
+            return {
+              ...serializeMember(m),
+              netSavings: bal ? bal.netSavings : 0,
+              contributionMonthsCount: bal ? bal.months.size : 0,
+              eligibleAsGuarantor: (bal ? bal.netSavings : 0) >= MIN_GUARANTOR_SAVINGS
+            };
+          }
+          return serializeDirectoryMember(m, bal);
+        })
     );
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -109,7 +141,8 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
       nextOfKin,
       shares: Number(shares) || 0,
       shareCapital: Number(shareCapital) || (Number(shares) || 0) * 50000,
-      kycStatus: hasKyc ? 'Verified' : 'Incomplete'
+      kycStatus: hasKyc ? 'Verified' : 'Incomplete',
+      membershipStatus: 'Approved'
     });
 
     await newMember.save();
@@ -224,6 +257,82 @@ router.put('/:id/kyc', requireAuth, requireSelfOrAdmin('id'), async (req, res) =
   }
 });
 
+// PATCH /api/members/:id/approve - Admin approves a self-registered member
+router.patch('/:id/approve', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid member ID' });
+    }
+    const existing = await Member.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Member not found' });
+    }
+    if ((existing.membershipStatus || 'Approved') === 'Approved') {
+      return res.status(400).json({ error: 'Member is already approved' });
+    }
+
+    const updated = await Member.findOneAndUpdate(
+      { _id: req.params.id, membershipStatus: { $in: ['Pending', 'Rejected'] } },
+      { membershipStatus: 'Approved', kycStatus: existing.nationalId ? 'Verified' : existing.kycStatus },
+      { returnDocument: 'after' }
+    );
+    if (!updated) {
+      return res.status(400).json({ error: 'Member approval status already changed' });
+    }
+
+    await dispatchNotification({
+      recipientId: String(updated._id),
+      recipientName: updated.name,
+      recipientPhone: updated.phoneNumber,
+      type: 'System',
+      title: 'SACCO Membership Approved',
+      message: `Welcome ${updated.name}! Your J&J Family SACCO membership has been approved. You can now log in using username "${updated.username}".`
+    });
+
+    res.json(serializeMember(updated));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// PATCH /api/members/:id/reject - Admin rejects a self-registered member
+router.patch('/:id/reject', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid member ID' });
+    }
+    const existing = await Member.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Member not found' });
+    }
+    if ((existing.membershipStatus || 'Approved') !== 'Pending') {
+      return res.status(400).json({ error: `Cannot reject member with status ${existing.membershipStatus}` });
+    }
+
+    const updated = await Member.findOneAndUpdate(
+      { _id: req.params.id, membershipStatus: 'Pending' },
+      { membershipStatus: 'Rejected' },
+      { returnDocument: 'after' }
+    );
+    if (!updated) {
+      return res.status(400).json({ error: 'Member status already changed' });
+    }
+
+    await dispatchNotification({
+      recipientId: String(updated._id),
+      recipientName: updated.name,
+      recipientPhone: updated.phoneNumber,
+      type: 'System',
+      title: 'SACCO Membership Declined',
+      message: `Dear ${updated.name}, your J&J Family SACCO membership application was not approved. Please contact the SACCO Admin for details.`
+    });
+
+    res.json(serializeMember(updated));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // DELETE /api/members/:id - Delete member (Admin only)
 router.delete('/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
@@ -234,6 +343,7 @@ router.delete('/:id', requireAuth, requireAdmin, async (req, res) => {
     await Member.findByIdAndDelete(memberId);
     await Savings.deleteMany({ memberId });
     await Loan.deleteMany({ memberId });
+    await Withdrawal.deleteMany({ memberId });
 
     res.json({ message: 'Member and related data deleted successfully' });
   } catch (error) {

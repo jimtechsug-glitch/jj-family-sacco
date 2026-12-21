@@ -16,8 +16,10 @@ const Members = () => {
     addMember,
     editMember,
     updateMemberKyc,
+    approveMember,
+    rejectMember,
     removeMember,
-    savings,
+    withdrawals,
     loans,
     getMemberPersonalSavings,
     getMemberShareCapital,
@@ -26,6 +28,7 @@ const Members = () => {
     resetAllData
   } = useSacco();
 
+  const [activeTab, setActiveTab] = useState('active'); // 'active' | 'pending'
   const [showModal, setShowModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [kycMember, setKycMember] = useState(null);
@@ -133,6 +136,7 @@ const Members = () => {
       const doc = buildMemberStatementDoc({
         member,
         savings: getMemberRecentSavings(member.id),
+        withdrawals: withdrawals.filter((w) => w.memberId === member.id),
         loans: getMemberLoans(member.id),
         totalSavings: getMemberPersonalSavings(member.id),
         shareInfo: getMemberShareCapital(member.id)
@@ -158,9 +162,37 @@ const Members = () => {
     }
   };
 
-  const getMemberSavings = (id) =>
-    savings.filter((s) => s.memberId === id && s.status === 'Verified' && s.category !== 'Shares')
-      .reduce((acc, curr) => acc + Number(curr.amount), 0);
+  const handleApproveMember = async (member) => {
+    if (!window.confirm(`Approve ${member.name}'s membership application?\n\nThey will be able to log in using username "${member.username}".`)) {
+      return;
+    }
+    setIsLoading(true);
+    try {
+      await approveMember(member.id);
+      alert(`${member.name} has been approved and notified.`);
+    } catch (err) {
+      alert('Approval failed: ' + err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRejectMember = async (member) => {
+    if (!window.confirm(`Decline ${member.name}'s membership application?`)) {
+      return;
+    }
+    setIsLoading(true);
+    try {
+      await rejectMember(member.id);
+      alert(`${member.name}'s application has been declined.`);
+    } catch (err) {
+      alert('Decline failed: ' + err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const getMemberSavings = (id) => getMemberPersonalSavings(id);
 
   const getMemberLoansBalance = (id) => {
     const activeLoans = loans.filter((l) => l.memberId === id && l.status === 'Active');
@@ -170,9 +202,14 @@ const Members = () => {
     }, 0);
   };
 
-  const filteredMembers = members.filter((m) =>
+  const approvedMembers = members.filter((m) => (m.membershipStatus || 'Approved') === 'Approved');
+  const pendingMembers = members.filter((m) => m.membershipStatus === 'Pending');
+  const rejectedMembers = members.filter((m) => m.membershipStatus === 'Rejected');
+
+  const filteredMembers = (activeTab === 'pending' ? [...pendingMembers, ...rejectedMembers] : approvedMembers).filter((m) =>
     m.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (m.nationalId || '').toLowerCase().includes(searchTerm.toLowerCase())
+    (m.nationalId || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (m.phoneNumber || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
@@ -180,9 +217,9 @@ const Members = () => {
       <div className="flex-between">
         <div>
           <h1>Members & KYC Profiles</h1>
-          <p className="text-muted">Manage sacco members, shares, national IDs, and next-of-kin beneficiaries</p>
+          <p className="text-muted">Manage sacco members, self-registrations, shares, national IDs, and next-of-kin beneficiaries</p>
         </div>
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
           <button
             className="btn btn-danger"
             disabled={isLoading}
@@ -205,19 +242,156 @@ const Members = () => {
         </div>
       </div>
 
+      <div style={{ display: 'flex', gap: '0.75rem', borderBottom: '1px solid rgba(15,23,42,0.1)', paddingBottom: '0.5rem', flexWrap: 'wrap' }}>
+        <button
+          onClick={() => setActiveTab('active')}
+          style={{
+            background: 'none',
+            border: 'none',
+            color: activeTab === 'active' ? 'var(--primary)' : 'var(--text-secondary)',
+            fontWeight: activeTab === 'active' ? '700' : '500',
+            cursor: 'pointer',
+            padding: '0.5rem 1rem',
+            borderBottom: activeTab === 'active' ? '2px solid var(--primary)' : 'none',
+            fontFamily: 'inherit'
+          }}
+        >
+          Active Members ({approvedMembers.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('pending')}
+          style={{
+            background: 'none',
+            border: 'none',
+            color: activeTab === 'pending' ? 'var(--warning)' : 'var(--text-secondary)',
+            fontWeight: activeTab === 'pending' ? '700' : '500',
+            cursor: 'pointer',
+            padding: '0.5rem 1rem',
+            borderBottom: activeTab === 'pending' ? '2px solid var(--warning)' : 'none',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            fontFamily: 'inherit'
+          }}
+        >
+          Pending Approvals
+          {pendingMembers.length > 0 && (
+            <span style={{
+              background: 'var(--danger)',
+              color: 'white',
+              borderRadius: '999px',
+              minWidth: '20px',
+              height: '20px',
+              padding: '0 6px',
+              fontSize: '0.72rem',
+              fontWeight: '700',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}>
+              {pendingMembers.length}
+            </span>
+          )}
+        </button>
+      </div>
+
       <div className="glass-panel card">
         <div className={classes.searchBar}>
           <Search size={20} className="text-muted" />
           <input
             type="text"
             className="form-control"
-            placeholder="Search members by name or NIN..."
+            placeholder="Search members by name, phone, or NIN..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             style={{ width: '100%', maxWidth: '400px' }}
           />
         </div>
 
+        {activeTab === 'pending' ? (
+          <div className="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Applicant</th>
+                  <th>NIN & Phone</th>
+                  <th>Next of Kin</th>
+                  <th>Applied</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredMembers.map((applicant) => (
+                  <tr key={applicant.id}>
+                    <td data-label="Applicant">
+                      <div>
+                        <div style={{ fontWeight: '600' }}>{applicant.name}</div>
+                        <div className="text-muted" style={{ fontSize: '0.76rem' }}>Username: {applicant.username}</div>
+                      </div>
+                    </td>
+                    <td data-label="NIN & Phone" style={{ fontSize: '0.84rem' }}>
+                      <div>NIN: <strong>{applicant.nationalId || '—'}</strong></div>
+                      <div className="text-muted">{applicant.phoneNumber || '—'}</div>
+                    </td>
+                    <td data-label="Next of Kin" style={{ fontSize: '0.84rem' }}>
+                      <div><strong>{applicant.nextOfKin?.fullName || '—'}</strong>{applicant.nextOfKin?.relationship ? ` (${applicant.nextOfKin.relationship})` : ''}</div>
+                      <div className="text-muted">{applicant.nextOfKin?.phoneNumber || '—'}</div>
+                    </td>
+                    <td data-label="Applied">{applicant.joinedAt}</td>
+                    <td data-label="Status">
+                      <span style={{
+                        padding: '0.2rem 0.65rem',
+                        borderRadius: '999px',
+                        fontSize: '0.78rem',
+                        fontWeight: '600',
+                        background: applicant.membershipStatus === 'Rejected' ? 'rgba(239,68,68,0.2)' : 'rgba(245,158,11,0.2)',
+                        color: applicant.membershipStatus === 'Rejected' ? 'var(--danger)' : 'var(--warning)'
+                      }}>
+                        {applicant.membershipStatus}
+                      </span>
+                    </td>
+                    <td data-label="Actions">
+                      <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <button
+                          className="btn btn-success"
+                          style={{ padding: '0.4rem 0.85rem', minHeight: '36px', fontSize: '0.82rem' }}
+                          onClick={() => handleApproveMember(applicant)}
+                          disabled={isLoading}
+                        >
+                          Approve
+                        </button>
+                        {applicant.membershipStatus === 'Pending' && (
+                          <button
+                            className="btn btn-danger"
+                            style={{ padding: '0.4rem 0.85rem', minHeight: '36px', fontSize: '0.82rem' }}
+                            onClick={() => handleRejectMember(applicant)}
+                            disabled={isLoading}
+                          >
+                            Decline
+                          </button>
+                        )}
+                        <button
+                          className="btn"
+                          style={{ padding: '0.4rem', minWidth: '36px', minHeight: '36px', background: 'rgba(239,68,68,0.1)', color: 'var(--danger)' }}
+                          onClick={() => setConfirmDelete(applicant)}
+                          title="Delete Application"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {filteredMembers.length === 0 && (
+                  <tr>
+                    <td colSpan="6" style={{ textAlign: 'center', padding: '2rem' }}>No pending membership registrations.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
         <div className="table-container">
           <table>
             <thead>
@@ -319,6 +493,7 @@ const Members = () => {
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* ── Add Member Modal ── */}

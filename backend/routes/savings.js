@@ -2,6 +2,7 @@ import express from 'express';
 import Savings from '../models/Savings.js';
 import Member from '../models/Member.js';
 import { dispatchNotification } from '../services/notificationService.js';
+import { getMemberContributionStats } from '../services/saccoFinance.js';
 import { isValidObjectId, requireAdmin, requireAuth, requireSelfOrAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -19,8 +20,8 @@ const serializeSaving = (s) => ({
 });
 
 const getMemberVerifiedTotal = async (memberId) => {
-  const verified = await Savings.find({ memberId, status: 'Verified' });
-  return verified.reduce((acc, s) => acc + Number(s.amount || 0), 0);
+  const stats = await getMemberContributionStats(memberId);
+  return stats.netSavings;
 };
 
 // GET /api/savings - Admin gets all; Members get their own savings

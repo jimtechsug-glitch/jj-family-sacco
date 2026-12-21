@@ -15,8 +15,12 @@ import {
   Bell,
   Smartphone,
   ShieldCheck,
+  Shield,
+  ArrowDownCircle,
   CheckCheck,
-  ExternalLink
+  ExternalLink,
+  Menu,
+  X
 } from 'lucide-react';
 import { useSacco } from '../context/SaccoContext';
 import classes from './Sidebar.module.css';
@@ -53,11 +57,13 @@ const Sidebar = () => {
     members,
     loanProducts,
     notifications,
-    getMemberLoanEligibility,
+    getMemberLoanEligibilityDetails,
     getMemberActiveLoan,
+    getMemberWithdrawableSavings,
     processAirtelPayment,
     initiateFlutterwavePayment,
     verifyFlutterwavePayment,
+    requestWithdrawal,
     addLoan,
     markNotificationRead,
     markAllNotificationsRead,
@@ -74,13 +80,22 @@ const Sidebar = () => {
 
   // Member payment modal state (Flutterwave + Manual Airtel fallback)
   const [showPayModal, setShowPayModal] = useState(false);
-  const [payMode, setPayMode] = useState('flutterwave'); // 'flutterwave' | 'manual'
-  const [payPurpose, setPayPurpose] = useState('Savings'); // 'Savings' | 'Shares' | 'LoanRepayment'
+  const [payMode, setPayMode] = useState('flutterwave');
+  const [payPurpose, setPayPurpose] = useState('Savings');
   const [payNetwork, setPayNetwork] = useState('AIRTEL');
   const [payPhone, setPayPhone] = useState('');
   const [payAmount, setPayAmount] = useState('');
   const [transactionId, setTransactionId] = useState('');
   const [activeFlwTx, setActiveFlwTx] = useState(null);
+
+  // Member savings withdrawal modal state
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [withdrawForm, setWithdrawForm] = useState({
+    amount: '',
+    paymentMethod: 'Mobile Money',
+    phoneNumber: '',
+    reason: ''
+  });
 
   // Loan application + digital guarantor state
   const [showLoanModal, setShowLoanModal] = useState(false);
@@ -95,7 +110,12 @@ const Sidebar = () => {
   const [isProcessing, setIsProcessing] = useState(false);
 
   const activeLoan = user?.role === 'Member' ? getMemberActiveLoan(user.id) : null;
-  const loanEligibility = user?.role === 'Member' ? getMemberLoanEligibility(user.id) : 0;
+  const eligibilityDetails = user?.role === 'Member'
+    ? getMemberLoanEligibilityDetails(user.id)
+    : { eligible: false, eligibleAmount: 0, reasons: [] };
+  const loanEligibility = eligibilityDetails.eligibleAmount;
+  const withdrawableSavings = user?.role === 'Member' ? getMemberWithdrawableSavings(user.id) : 0;
+
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
     [notifications]
@@ -106,7 +126,7 @@ const Sidebar = () => {
     return loanProducts.find((p) => p.id === loanRequest.productId) || defaultProduct;
   }, [loanProducts, loanRequest.productId, defaultProduct]);
 
-  const eligibleGuarantors = useMemo(
+  const potentialGuarantors = useMemo(
     () => members.filter((m) => m.id !== user?.id && m.role !== 'Admin'),
     [members, user?.id]
   );
@@ -123,6 +143,16 @@ const Sidebar = () => {
     setShowPayModal(true);
   };
 
+  const openWithdrawModal = () => {
+    setWithdrawForm({
+      amount: '',
+      paymentMethod: 'Mobile Money',
+      phoneNumber: user?.phoneNumber || '',
+      reason: ''
+    });
+    setShowWithdrawModal(true);
+  };
+
   const openLoanModal = () => {
     setLoanRequest({
       productId: defaultProduct?.id || '',
@@ -134,16 +164,44 @@ const Sidebar = () => {
     setShowLoanModal(true);
   };
 
-  const toggleGuarantor = (memberId) => {
+  const toggleGuarantor = (member) => {
+    if (!member.eligibleAsGuarantor) return;
     setLoanRequest((prev) => {
-      const exists = prev.guarantorIds.includes(memberId);
+      const exists = prev.guarantorIds.includes(member.id);
       return {
         ...prev,
         guarantorIds: exists
-          ? prev.guarantorIds.filter((id) => id !== memberId)
-          : [...prev.guarantorIds, memberId]
+          ? prev.guarantorIds.filter((id) => id !== member.id)
+          : [...prev.guarantorIds, member.id]
       };
     });
+  };
+
+  const handleWithdrawalSubmit = async (e) => {
+    e.preventDefault();
+    const gross = Number(withdrawForm.amount || 0);
+    if (gross <= 0 || gross > withdrawableSavings) {
+      alert(`Please enter a valid amount up to UGX ${withdrawableSavings.toLocaleString()}.`);
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      const res = await requestWithdrawal({
+        amount: gross,
+        paymentMethod: withdrawForm.paymentMethod,
+        phoneNumber: withdrawForm.phoneNumber,
+        reason: withdrawForm.reason
+      });
+      alert(
+        `Withdrawal request submitted for admin approval!\nGross: UGX ${Number(res.grossAmount).toLocaleString()}\n10% Contingent Fee: UGX ${Number(res.contingentFee).toLocaleString()}\nNet Payout: UGX ${Number(res.netAmount).toLocaleString()}`
+      );
+      setShowWithdrawModal(false);
+      closeSidebar();
+    } catch (err) {
+      alert('Withdrawal request failed: ' + err.message);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handleLoanApplication = async (e) => {
@@ -154,29 +212,25 @@ const Sidebar = () => {
       return;
     }
 
-    const reqGuarantors = Number(selectedProduct?.requiredGuarantors ?? 0);
-    if (reqGuarantors > 0 && loanRequest.guarantorIds.length < reqGuarantors) {
-      alert(`Please select at least ${reqGuarantors} guarantor(s) for ${selectedProduct?.name || 'this loan'}.`);
+    const reqGuarantors = Math.max(Number(selectedProduct?.requiredGuarantors ?? 2), 2);
+    if (loanRequest.guarantorIds.length < reqGuarantors) {
+      alert(`Please select at least ${reqGuarantors} eligible guarantors (with >= UGX 150,000 savings each).`);
       return;
     }
 
     setIsProcessing(true);
     try {
-      const created = await addLoan({
+      await addLoan({
         memberId: user.id,
         productId: selectedProduct?.id || null,
         principal: Number(loanRequest.principal),
         interestRate: Number(selectedProduct?.interestRate ?? 10),
         repaymentMonths: Number(loanRequest.repaymentMonths),
         reason: loanRequest.reason,
-        status: loanRequest.guarantorIds.length > 0 ? 'AwaitingGuarantors' : 'Pending',
+        status: 'AwaitingGuarantors',
         guarantorIds: loanRequest.guarantorIds
       });
-      alert(
-        created.status === 'AwaitingGuarantors'
-          ? 'Loan submitted! Your selected guarantors have been notified to Accept or Decline before the Loan Officer reviews it.'
-          : 'Loan application submitted successfully! Please wait for admin approval.'
-      );
+      alert('Loan submitted! Your selected guarantors have been sent an in-app request to Accept or Decline before the Loan Officer reviews it.');
       setShowLoanModal(false);
       closeSidebar();
     } catch (err) {
@@ -304,21 +358,32 @@ const Sidebar = () => {
   const navItems = user?.role === 'Admin' ? [
     { path: '/', name: 'Dashboard', icon: <LayoutDashboard size={20} /> },
     { path: '/members', name: 'Members & KYC', icon: <Users size={20} /> },
-    { path: '/savings', name: 'Savings & Shares', icon: <Wallet size={20} /> },
+    { path: '/savings', name: 'Savings & Withdrawals', icon: <Wallet size={20} /> },
     { path: '/loans', name: 'Loans & Products', icon: <Landmark size={20} /> },
+    { path: '/contingent-fund', name: 'Contingent Fund', icon: <Shield size={20} /> },
     { path: '/reports', name: 'AGM & Reports', icon: <FileText size={20} /> },
   ] : [
-    { path: '/', name: 'My Dashboard', icon: <LayoutDashboard size={20} /> }
+    { path: '/', name: 'My Dashboard', icon: <LayoutDashboard size={20} /> },
+    { path: '/contingent-fund', name: 'Contingent Fund', icon: <Shield size={20} /> },
   ];
 
-  const requiredGuarantorsCount = Number(selectedProduct?.requiredGuarantors ?? 0);
+  const requiredGuarantorsCount = Math.max(Number(selectedProduct?.requiredGuarantors ?? 2), 2);
   const interestRatePreview = Number(selectedProduct?.interestRate ?? 10);
   const totalRepayablePreview = Number(loanRequest.principal || 0) * (1 + interestRatePreview / 100);
 
+  const withdrawGrossPreview = Math.max(0, Number(withdrawForm.amount || 0));
+  const withdrawFeePreview = Math.round(withdrawGrossPreview * 0.10);
+  const withdrawNetPreview = withdrawGrossPreview - withdrawFeePreview;
+
   return (
     <>
-      <button className={classes.hamburger} onClick={toggleSidebar}>
-        {isOpen ? <LogOut size={24} style={{ transform: 'rotate(90deg)' }} /> : <LayoutDashboard size={24} />}
+      <button
+        className={classes.hamburger}
+        onClick={toggleSidebar}
+        aria-label={isOpen ? 'Close navigation menu' : 'Open navigation menu'}
+        aria-expanded={isOpen}
+      >
+        {isOpen ? <X size={22} /> : <Menu size={22} />}
       </button>
 
       <div
@@ -350,7 +415,7 @@ const Sidebar = () => {
 
         <div className={classes.footer}>
           {user?.role === 'Member' && (
-            <div style={{ marginBottom: '1rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+            <div style={{ marginBottom: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <button
                 className="btn"
                 style={{
@@ -360,7 +425,7 @@ const Sidebar = () => {
                   alignItems: 'center',
                   gap: '0.5rem',
                   fontWeight: '600',
-                  fontSize: '0.88rem',
+                  fontSize: '0.86rem',
                   justifyContent: 'center',
                   width: '100%'
                 }}
@@ -370,11 +435,31 @@ const Sidebar = () => {
                 Mobile Money Pay
               </button>
               <button
+                className="btn"
+                style={{
+                  background: 'rgba(245, 158, 11, 0.16)',
+                  color: '#b45309',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  fontWeight: '600',
+                  fontSize: '0.86rem',
+                  justifyContent: 'center',
+                  width: '100%'
+                }}
+                onClick={openWithdrawModal}
+                disabled={withdrawableSavings <= 0}
+                title={withdrawableSavings <= 0 ? 'No withdrawable savings balance available' : ''}
+              >
+                <ArrowDownCircle size={16} />
+                Withdraw Savings
+              </button>
+              <button
                 className="btn btn-primary"
-                style={{ fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center', width: '100%' }}
+                style={{ fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center', width: '100%' }}
                 onClick={openLoanModal}
                 disabled={Boolean(activeLoan) || loanEligibility === 0}
-                title={activeLoan ? 'You already have an active or pending loan' : (loanEligibility === 0 ? 'You need 6 months membership & verified savings to be eligible' : '')}
+                title={eligibilityDetails.reasons?.[0] || ''}
               >
                 <Send size={16} />
                 {activeLoan?.status === 'AwaitingGuarantors'
@@ -390,7 +475,7 @@ const Sidebar = () => {
             className="btn"
             style={{
               width: '100%',
-              marginBottom: '0.5rem',
+              marginBottom: '0.4rem',
               background: 'rgba(59, 130, 246, 0.12)',
               color: 'var(--primary)',
               display: 'flex',
@@ -417,13 +502,13 @@ const Sidebar = () => {
             )}
           </button>
 
-          <p style={{ marginBottom: '0.75rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+          <p style={{ marginBottom: '0.5rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
             Logged in as <strong>{user?.username || user?.name}</strong>
           </p>
 
           <button
             className="btn"
-            style={{ width: '100%', marginBottom: '0.5rem', background: 'rgba(255,255,255,0.1)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}
+            style={{ width: '100%', marginBottom: '0.4rem', background: 'rgba(255,255,255,0.1)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}
             onClick={() => setShowPasswordModal(true)}
           >
             <Settings size={18} />
@@ -436,6 +521,84 @@ const Sidebar = () => {
           </button>
         </div>
       </aside>
+
+      {/* ── Member Savings Withdrawal Modal (10% -> Contingent Fund) ── */}
+      {showWithdrawModal && createPortal(
+        <div style={modalOverlayStyle}>
+          <div className="glass-panel" style={modalCardStyle}>
+            <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
+              <ArrowDownCircle size={34} style={{ color: 'var(--warning)', marginBottom: '0.4rem' }} />
+              <h2 style={{ marginBottom: '0.25rem' }}>Withdraw Savings</h2>
+              <p className="text-muted" style={{ fontSize: '0.86rem' }}>
+                Available Withdrawable Savings: <strong>UGX {withdrawableSavings.toLocaleString()}</strong>
+              </p>
+            </div>
+            <form onSubmit={handleWithdrawalSubmit}>
+              <div className="form-group">
+                <label>Amount to Withdraw (UGX)</label>
+                <input
+                  type="number"
+                  className="form-control"
+                  value={withdrawForm.amount}
+                  onChange={(e) => setWithdrawForm({ ...withdrawForm, amount: e.target.value })}
+                  required
+                  min="1000"
+                  max={withdrawableSavings}
+                  placeholder="e.g. 50000"
+                />
+              </div>
+              <div className="form-group">
+                <label>Payout Method</label>
+                <select
+                  className="form-control"
+                  value={withdrawForm.paymentMethod}
+                  onChange={(e) => setWithdrawForm({ ...withdrawForm, paymentMethod: e.target.value })}
+                >
+                  <option value="Mobile Money">Mobile Money</option>
+                  <option value="Cash">Cash Pickup</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Receiving Phone / Account</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={withdrawForm.phoneNumber}
+                  onChange={(e) => setWithdrawForm({ ...withdrawForm, phoneNumber: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Reason</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={withdrawForm.reason}
+                  onChange={(e) => setWithdrawForm({ ...withdrawForm, reason: e.target.value })}
+                  placeholder="Optional reason"
+                />
+              </div>
+
+              {withdrawGrossPreview > 0 && (
+                <div style={{ background: 'rgba(245, 158, 11, 0.12)', padding: '0.85rem', borderRadius: '10px', fontSize: '0.84rem', marginBottom: '1.1rem' }}>
+                  <div>Gross Withdrawal: <strong>UGX {withdrawGrossPreview.toLocaleString()}</strong></div>
+                  <div style={{ color: '#b45309' }}>10% Contingent Fund Deduction: <strong>- UGX {withdrawFeePreview.toLocaleString()}</strong></div>
+                  <div className="text-success" style={{ marginTop: '0.2rem' }}>Net Payout After Admin Approval: <strong>UGX {withdrawNetPreview.toLocaleString()}</strong></div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <button type="button" className="btn" onClick={() => setShowWithdrawModal(false)} disabled={isProcessing}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={isProcessing}>
+                  {isProcessing ? 'Submitting...' : 'Request Withdrawal'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* ── Mobile Money (Flutterwave + Airtel Manual) Modal ── */}
       {showPayModal && createPortal(
@@ -573,10 +736,12 @@ const Sidebar = () => {
       {showLoanModal && createPortal(
         <div style={modalOverlayStyle}>
           <div className="glass-panel" style={modalCardStyle}>
-            <div style={{ textAlign: 'center', marginBottom: '1.25rem' }}>
-              <Landmark size={36} style={{ color: 'var(--primary)', marginBottom: '0.5rem' }} />
+            <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
+              <Landmark size={34} style={{ color: 'var(--primary)', marginBottom: '0.4rem' }} />
               <h2 style={{ marginBottom: '0.25rem' }}>Apply for a Loan</h2>
-              <p className="text-muted">Max Eligibility: <strong>UGX {loanEligibility.toLocaleString()}</strong></p>
+              <p className="text-muted" style={{ fontSize: '0.85rem' }}>
+                Max Eligibility: <strong>UGX {loanEligibility.toLocaleString()}</strong> (Min 3 monthly deposits &amp; ≥ UGX 200,000 savings)
+              </p>
             </div>
             <form onSubmit={handleLoanApplication}>
               {loanProducts.length > 0 && (
@@ -596,7 +761,7 @@ const Sidebar = () => {
                   >
                     {loanProducts.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name} ({p.interestRate}% int, {p.gracePeriodDays}d grace, {p.requiredGuarantors} guar.)
+                        {p.name} ({p.interestRate}% int, {p.gracePeriodDays}d grace, min {Math.max(p.requiredGuarantors || 2, 2)} guar.)
                       </option>
                     ))}
                   </select>
@@ -634,10 +799,10 @@ const Sidebar = () => {
               <div className="form-group">
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                   <ShieldCheck size={16} color="var(--primary)" />
-                  Select Guarantors ({loanRequest.guarantorIds.length}/{requiredGuarantorsCount} required)
+                  Select Guarantors (Min {requiredGuarantorsCount}, each with ≥ UGX 150,000 savings) — {loanRequest.guarantorIds.length} selected
                 </label>
                 <div style={{
-                  maxHeight: '130px',
+                  maxHeight: '140px',
                   overflowY: 'auto',
                   border: '1px solid var(--glass-border)',
                   borderRadius: '8px',
@@ -645,22 +810,41 @@ const Sidebar = () => {
                   background: 'rgba(255,255,255,0.45)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '0.35rem'
+                  gap: '0.4rem'
                 }}>
-                  {eligibleGuarantors.map((gm) => {
+                  {potentialGuarantors.map((gm) => {
                     const checked = loanRequest.guarantorIds.includes(gm.id);
+                    const canGuarantee = Boolean(gm.eligibleAsGuarantor);
                     return (
-                      <label key={gm.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.88rem', cursor: 'pointer', margin: 0 }}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleGuarantor(gm.id)}
-                        />
-                        <span>{gm.name}</span>
+                      <label
+                        key={gm.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '0.5rem',
+                          fontSize: '0.86rem',
+                          cursor: canGuarantee ? 'pointer' : 'not-allowed',
+                          opacity: canGuarantee ? 1 : 0.55,
+                          margin: 0
+                        }}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={!canGuarantee}
+                            onChange={() => toggleGuarantor(gm)}
+                          />
+                          <span>{gm.name}</span>
+                        </span>
+                        <span style={{ fontSize: '0.74rem', color: canGuarantee ? 'var(--success)' : 'var(--danger)' }}>
+                          {canGuarantee ? 'Eligible (≥150k)' : 'Needs ≥150k savings'}
+                        </span>
                       </label>
                     );
                   })}
-                  {eligibleGuarantors.length === 0 && (
+                  {potentialGuarantors.length === 0 && (
                     <span className="text-muted" style={{ fontSize: '0.8rem' }}>No other members available to guarantee.</span>
                   )}
                 </div>
@@ -683,15 +867,14 @@ const Sidebar = () => {
                   <strong>Total Repayable ({interestRatePreview}%):</strong> UGX {Math.round(totalRepayablePreview).toLocaleString()}
                 </p>
                 <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-                  Grace period: {selectedProduct?.gracePeriodDays ?? 7} days · Late penalty: {selectedProduct?.penaltyRatePercent ?? 5}%
-                  {requiredGuarantorsCount > 0 && ' · Loan Officer notified after all guarantors accept'}
+                  Guarantors will receive an in-app Accept/Decline prompt; Loan Officer is notified once {requiredGuarantorsCount}+ accept.
                 </p>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
                 <button type="button" className="btn" onClick={() => setShowLoanModal(false)} disabled={isProcessing}>Cancel</button>
                 <button type="submit" className="btn btn-primary" disabled={isProcessing}>
-                  {isProcessing ? 'Submitting...' : 'Submit Application'}
+                  {isProcessing ? 'Submitting...' : 'Send Guarantor Requests'}
                 </button>
               </div>
             </form>

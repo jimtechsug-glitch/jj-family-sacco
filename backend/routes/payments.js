@@ -10,6 +10,7 @@ import {
   computeLoanSummary
 } from '../services/loanEngine.js';
 import { dispatchNotification, formatUgandaPhone } from '../services/notificationService.js';
+import { getMemberContributionStats } from '../services/saccoFinance.js';
 import { isValidObjectId, requireAdmin, requireAuth, requireSelfOrAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -68,8 +69,8 @@ const settleTransaction = async (tx) => {
       await member.save();
     }
 
-    const verified = await Savings.find({ memberId: member._id, status: 'Verified' });
-    const newBalance = verified.reduce((sum, s) => sum + Number(s.amount || 0), 0);
+    const stats = await getMemberContributionStats(member._id);
+    const newBalance = stats.netSavings;
 
     await dispatchNotification({
       recipientId: String(member._id),

@@ -7,6 +7,7 @@ import Members from './pages/Members';
 import Savings from './pages/Savings';
 import Loans from './pages/Loans';
 import Reports from './pages/Reports';
+import ContingentFund from './pages/ContingentFund';
 import Login from './pages/Login';
 import MemberDashboard from './pages/MemberDashboard';
 
@@ -29,10 +30,12 @@ const AppContent = () => {
                   <Route path="/savings" element={<Savings />} />
                   <Route path="/loans" element={<Loans />} />
                   <Route path="/reports" element={<Reports />} />
+                  <Route path="/contingent-fund" element={<ContingentFund />} />
                 </>
               ) : (
                 <>
                   <Route path="/" element={<MemberDashboard />} />
+                  <Route path="/contingent-fund" element={<ContingentFund />} />
                   <Route path="*" element={<MemberDashboard />} />
                 </>
               )}

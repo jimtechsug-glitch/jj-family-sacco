@@ -10,6 +10,14 @@ import {
   serializeLoan
 } from '../services/loanEngine.js';
 import { dispatchNotification } from '../services/notificationService.js';
+import {
+  buildMemberSavingsBalanceMap,
+  getMemberContributionStats,
+  MIN_BORROWER_CONTRIBUTION_MONTHS,
+  MIN_BORROWER_SAVINGS,
+  MIN_GUARANTOR_COUNT,
+  MIN_GUARANTOR_SAVINGS
+} from '../services/saccoFinance.js';
 import { isValidObjectId, requireAdmin, requireAuth, requireSelfOrAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -238,22 +246,55 @@ router.post('/', requireAuth, async (req, res) => {
     const isDirectAdminIssue = isAdmin && status === 'Active';
     const requiredGuarantors = isDirectAdminIssue
       ? 0
-      : Math.max(uniqueGuarantorIds.length > 0 ? Number(product?.requiredGuarantors ?? uniqueGuarantorIds.length) : 0, 0);
+      : Math.max(Number(product?.requiredGuarantors ?? MIN_GUARANTOR_COUNT), MIN_GUARANTOR_COUNT);
 
-    if (!isDirectAdminIssue && uniqueGuarantorIds.length < requiredGuarantors) {
-      return res.status(400).json({
-        error: `Please select at least ${requiredGuarantorIds} guarantor(s) for ${product?.name || 'this loan'}`
-      });
+    if (!isDirectAdminIssue) {
+      const borrowerStats = await getMemberContributionStats(targetMemberId);
+      if (borrowerStats.contributionMonthsCount < MIN_BORROWER_CONTRIBUTION_MONTHS) {
+        return res.status(400).json({
+          error: `Loan eligibility requires at least ${MIN_BORROWER_CONTRIBUTION_MONTHS} monthly contributions (you have ${borrowerStats.contributionMonthsCount}).`
+        });
+      }
+      if (borrowerStats.netSavings < MIN_BORROWER_SAVINGS) {
+        return res.status(400).json({
+          error: `Loan eligibility requires total savings of at least UGX ${MIN_BORROWER_SAVINGS.toLocaleString()} (your savings: UGX ${borrowerStats.netSavings.toLocaleString()}).`
+        });
+      }
+      const maxEligible = borrowerStats.netSavings * 3;
+      if (Number(principal) > maxEligible) {
+        return res.status(400).json({
+          error: `Requested principal exceeds your maximum loan eligibility of UGX ${maxEligible.toLocaleString()} (3x savings).`
+        });
+      }
+      if (uniqueGuarantorIds.length < requiredGuarantors) {
+        return res.status(400).json({
+          error: `Please select at least ${requiredGuarantors} guarantors with savings of at least UGX ${MIN_GUARANTOR_SAVINGS.toLocaleString()} each.`
+        });
+      }
     }
 
     const guarantorDocs = [];
     if (!isDirectAdminIssue && uniqueGuarantorIds.length > 0) {
-      const selectedMembers = await Member.find({ _id: { $in: uniqueGuarantorIds } });
+      const [selectedMembers, balanceMap] = await Promise.all([
+        Member.find({ _id: { $in: uniqueGuarantorIds }, role: { $ne: 'Admin' } }),
+        buildMemberSavingsBalanceMap()
+      ]);
       for (const gm of selectedMembers) {
+        const gBal = balanceMap.get(String(gm._id))?.netSavings || 0;
+        if (gBal < MIN_GUARANTOR_SAVINGS) {
+          return res.status(400).json({
+            error: `Guarantor ${gm.name} does not meet the minimum UGX ${MIN_GUARANTOR_SAVINGS.toLocaleString()} savings requirement.`
+          });
+        }
         guarantorDocs.push({
           memberId: gm._id,
           name: gm.name,
           status: 'Pending'
+        });
+      }
+      if (guarantorDocs.length < requiredGuarantors) {
+        return res.status(400).json({
+          error: `At least ${requiredGuarantors} valid guarantors with >= UGX ${MIN_GUARANTOR_SAVINGS.toLocaleString()} savings are required.`
         });
       }
     }
@@ -336,10 +377,25 @@ router.patch('/:id/guarantor-respond', requireAuth, async (req, res) => {
     if (!loan) {
       return res.status(404).json({ error: 'Loan not found' });
     }
+    if (loan.status !== 'AwaitingGuarantors') {
+      return res.status(400).json({ error: `Cannot respond to guarantor request while loan status is ${loan.status}` });
+    }
 
     const entry = loan.guarantors.find((g) => String(g.memberId) === String(actorMemberId));
     if (!entry) {
       return res.status(403).json({ error: 'You are not listed as a guarantor on this loan' });
+    }
+    if (entry.status !== 'Pending') {
+      return res.status(400).json({ error: `You have already ${entry.status.toLowerCase()} this guarantor request` });
+    }
+
+    if (decision === 'Accepted') {
+      const gStats = await getMemberContributionStats(actorMemberId);
+      if (gStats.netSavings < MIN_GUARANTOR_SAVINGS) {
+        return res.status(400).json({
+          error: `Guarantors must maintain at least UGX ${MIN_GUARANTOR_SAVINGS.toLocaleString()} in net savings (your balance: UGX ${gStats.netSavings.toLocaleString()}).`
+        });
+      }
     }
 
     entry.status = decision;
@@ -490,12 +546,22 @@ router.patch('/:id/approve', requireAuth, requireAdmin, async (req, res) => {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid loan ID' });
     }
-    const loan = await Loan.findByIdAndUpdate(
-      req.params.id,
+    const existing = await Loan.findById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Loan not found' });
+    if (existing.status !== 'Pending') {
+      return res.status(400).json({
+        error: existing.status === 'AwaitingGuarantors'
+          ? 'Cannot approve loan before the required guarantors accept.'
+          : `Loan cannot be approved while status is ${existing.status}.`
+      });
+    }
+
+    const loan = await Loan.findOneAndUpdate(
+      { _id: req.params.id, status: 'Pending' },
       { status: 'Active', date: new Date() },
       { returnDocument: 'after' }
     );
-    if (!loan) return res.status(404).json({ error: 'Loan not found' });
+    if (!loan) return res.status(400).json({ error: 'Loan status changed before approval completed.' });
 
     const member = await Member.findById(loan.memberId);
     if (member) {
@@ -521,12 +587,18 @@ router.patch('/:id/reject', requireAuth, requireAdmin, async (req, res) => {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid loan ID' });
     }
-    const loan = await Loan.findByIdAndUpdate(
-      req.params.id,
+    const existing = await Loan.findById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Loan not found' });
+    if (!['Pending', 'AwaitingGuarantors'].includes(existing.status)) {
+      return res.status(400).json({ error: `Cannot reject loan while status is ${existing.status}.` });
+    }
+
+    const loan = await Loan.findOneAndUpdate(
+      { _id: req.params.id, status: { $in: ['Pending', 'AwaitingGuarantors'] } },
       { status: 'Rejected' },
       { returnDocument: 'after' }
     );
-    if (!loan) return res.status(404).json({ error: 'Loan not found' });
+    if (!loan) return res.status(400).json({ error: 'Loan status changed before rejection completed.' });
 
     const member = await Member.findById(loan.memberId);
     if (member) {

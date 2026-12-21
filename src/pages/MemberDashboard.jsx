@@ -8,10 +8,12 @@ import {
   Download,
   Eye,
   ShieldCheck,
+  Shield,
   UserCheck,
   Award,
   Bell
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import classes from './Dashboard.module.css';
 import {
   buildMemberStatementDoc,
@@ -39,12 +41,14 @@ const MemberDashboard = () => {
     user,
     notifications,
     guarantorRequests,
+    withdrawals,
+    contingentFund,
     getMember,
     getMemberPersonalSavings,
     getMemberShareCapital,
     getMemberActiveLoan,
     getMemberLoans,
-    getMemberLoanEligibility,
+    getMemberLoanEligibilityDetails,
     getMemberRecentSavings,
     respondToGuarantorRequest,
     updateMemberKyc
@@ -52,15 +56,17 @@ const MemberDashboard = () => {
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [showKycModal, setShowKycModal] = useState(false);
-  const [guarantorNote, setGuarantorNote] = useState('');
+  const [guarantorNotes, setGuarantorNotes] = useState({});
 
   const memberRecord = getMember(user.id) || user;
   const personalSavings = getMemberPersonalSavings(user.id);
   const shareInfo = getMemberShareCapital(user.id);
   const activeLoan = getMemberActiveLoan(user.id);
   const allMemberLoans = getMemberLoans(user.id);
-  const loanEligibility = getMemberLoanEligibility(user.id);
+  const eligibilityDetails = getMemberLoanEligibilityDetails(user.id);
+  const loanEligibility = eligibilityDetails.eligibleAmount;
   const recentSavings = getMemberRecentSavings(user.id);
+  const memberWithdrawals = withdrawals.filter((w) => w.memberId === user.id);
 
   const [kycForm, setKycForm] = useState({
     phoneNumber: memberRecord?.phoneNumber || '',
@@ -106,6 +112,17 @@ const MemberDashboard = () => {
     [guarantorRequests, user.id]
   );
 
+  const pastGuarantorDecisions = useMemo(
+    () =>
+      guarantorRequests
+        .map((req) => {
+          const myEntry = (req.guarantors || []).find((g) => g.memberId === user.id);
+          return myEntry && myEntry.status !== 'Pending' ? { ...req, myDecision: myEntry } : null;
+        })
+        .filter(Boolean),
+    [guarantorRequests, user.id]
+  );
+
   let loanBalance = 0;
   if (activeLoan) {
     loanBalance = Number(
@@ -126,6 +143,7 @@ const MemberDashboard = () => {
       const doc = buildMemberStatementDoc({
         member: memberRecord,
         savings: recentSavings,
+        withdrawals: memberWithdrawals,
         loans: allMemberLoans,
         totalSavings: personalSavings,
         shareInfo
@@ -145,8 +163,12 @@ const MemberDashboard = () => {
     }
     setIsProcessing(true);
     try {
-      await respondToGuarantorRequest(loanId, decision, guarantorNote);
-      setGuarantorNote('');
+      await respondToGuarantorRequest(loanId, decision, guarantorNotes[loanId] || '');
+      setGuarantorNotes((prev) => {
+        const next = { ...prev };
+        delete next[loanId];
+        return next;
+      });
       alert(
         decision === 'Accepted'
           ? 'You have accepted to guarantee this loan.'
@@ -267,9 +289,7 @@ const MemberDashboard = () => {
             <h3>UGX {loanEligibility.toLocaleString()}</h3>
             {loanEligibility === 0 && !activeLoan && (
               <span style={{ fontSize: '0.75rem', color: 'var(--warning)' }}>
-                {recentSavings.some((s) => s.status === 'Pending')
-                  ? '* Your recent savings are awaiting admin verification'
-                  : '* Must be a member for 6 months and have verified savings'}
+                {eligibilityDetails.reasons[0] || '* Min 3 monthly contributions, UGX 200,000 savings & 2 guarantors (≥150k each)'}
               </span>
             )}
             {activeLoan?.status === 'AwaitingGuarantors' && (
@@ -284,7 +304,53 @@ const MemberDashboard = () => {
             )}
           </div>
         </div>
+
+        <Link to="/contingent-fund" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <div className={`glass-panel card ${classes.statCard}`} style={{ height: '100%' }}>
+            <div className={classes.statIconWrapper} style={{ background: 'rgba(139, 92, 246, 0.2)', color: '#8b5cf6' }}>
+              <Shield size={24} />
+            </div>
+            <div>
+              <p className="text-muted">Contingent Fund Account</p>
+              <h3>UGX {Number(contingentFund.balance || 0).toLocaleString()}</h3>
+              <span style={{ fontSize: '0.75rem', color: 'var(--primary)' }}>View full statement →</span>
+            </div>
+          </div>
+        </Link>
       </div>
+
+      {/* ── Loan Eligibility Checklist ── */}
+      {!activeLoan && (
+        <div className="glass-panel card" style={{ padding: '1rem 1.25rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.6rem' }}>
+            <strong style={{ fontSize: '0.95rem' }}>Loan Eligibility Requirements</strong>
+            <span style={{
+              fontSize: '0.78rem',
+              fontWeight: '700',
+              padding: '0.2rem 0.65rem',
+              borderRadius: '999px',
+              background: eligibilityDetails.eligible ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.2)',
+              color: eligibilityDetails.eligible ? 'var(--success)' : 'var(--warning)'
+            }}>
+              {eligibilityDetails.eligible ? 'Eligible to Apply' : 'Not Yet Eligible'}
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '0.65rem', fontSize: '0.84rem' }}>
+            <div style={{ color: eligibilityDetails.contributionMonths >= eligibilityDetails.minMonths ? 'var(--success)' : 'var(--text-secondary)' }}>
+              {eligibilityDetails.contributionMonths >= eligibilityDetails.minMonths ? '✓' : '○'} Monthly Contributions:{' '}
+              <strong>{eligibilityDetails.contributionMonths}/{eligibilityDetails.minMonths}</strong>
+            </div>
+            <div style={{ color: eligibilityDetails.currentSavings >= eligibilityDetails.minSavings ? 'var(--success)' : 'var(--text-secondary)' }}>
+              {eligibilityDetails.currentSavings >= eligibilityDetails.minSavings ? '✓' : '○'} Minimum Savings:{' '}
+              <strong>UGX {Number(eligibilityDetails.currentSavings).toLocaleString()} / {Number(eligibilityDetails.minSavings).toLocaleString()}</strong>
+            </div>
+            <div style={{ color: eligibilityDetails.eligibleGuarantorsCount >= eligibilityDetails.minGuarantors ? 'var(--success)' : 'var(--text-secondary)' }}>
+              {eligibilityDetails.eligibleGuarantorsCount >= eligibilityDetails.minGuarantors ? '✓' : '○'} Eligible Guarantors (≥150k each):{' '}
+              <strong>{eligibilityDetails.eligibleGuarantorsCount}/{eligibilityDetails.minGuarantors}+ available</strong>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Incoming Digital Guarantor Requests ── */}
       {pendingGuarantorTasks.length > 0 && (
@@ -322,8 +388,8 @@ const MemberDashboard = () => {
                     type="text"
                     className="form-control"
                     placeholder="Optional note..."
-                    value={guarantorNote}
-                    onChange={(e) => setGuarantorNote(e.target.value)}
+                    value={guarantorNotes[req.id] || ''}
+                    onChange={(e) => setGuarantorNotes((prev) => ({ ...prev, [req.id]: e.target.value }))}
                     style={{ flex: 1, minWidth: '180px', minHeight: '38px', padding: '0.4rem 0.75rem' }}
                   />
                   <button
@@ -343,6 +409,47 @@ const MemberDashboard = () => {
                     Decline
                   </button>
                 </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Guarantor Decision History ── */}
+      {pastGuarantorDecisions.length > 0 && (
+        <div className="glass-panel card">
+          <h2 style={{ marginBottom: '0.5rem' }}>Loans I Have Guaranteed / Responded To</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            {pastGuarantorDecisions.map((req) => (
+              <div
+                key={req.id}
+                style={{
+                  padding: '0.7rem 0.95rem',
+                  borderRadius: '8px',
+                  background: 'rgba(255,255,255,0.45)',
+                  border: '1px solid var(--glass-border)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                  fontSize: '0.85rem'
+                }}
+              >
+                <div>
+                  <strong>{req.applicantName}</strong> — {req.productName} (UGX {Number(req.principal).toLocaleString()}) · Loan status: <strong>{req.status}</strong>
+                  {req.myDecision?.note && <span className="text-muted"> · Note: {req.myDecision.note}</span>}
+                </div>
+                <span style={{
+                  fontSize: '0.75rem',
+                  fontWeight: '700',
+                  padding: '0.15rem 0.55rem',
+                  borderRadius: '999px',
+                  background: req.myDecision?.status === 'Accepted' ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)',
+                  color: req.myDecision?.status === 'Accepted' ? 'var(--success)' : 'var(--danger)'
+                }}>
+                  {req.myDecision?.status}
+                </span>
               </div>
             ))}
           </div>
@@ -403,6 +510,47 @@ const MemberDashboard = () => {
 
       <div className={classes.contentGrid} style={{ gridTemplateColumns: '1fr' }}>
         <SavingsGrowthChart member={memberRecord} savings={recentSavings} />
+
+        {memberWithdrawals.length > 0 && (
+          <div className="glass-panel card">
+            <h2>My Savings Withdrawals (10% Contingent Fund Deduction)</h2>
+            <div className="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Requested</th>
+                    <th>Gross Amount</th>
+                    <th>10% Contingent Fee</th>
+                    <th>Net Payout</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {memberWithdrawals.map((w) => (
+                    <tr key={w.id}>
+                      <td data-label="Requested">{w.requestedAt}</td>
+                      <td data-label="Gross">UGX {Number(w.grossAmount).toLocaleString()}</td>
+                      <td data-label="10% Fee" style={{ color: '#8b5cf6' }}>UGX {Number(w.contingentFee).toLocaleString()}</td>
+                      <td data-label="Net Payout" className="text-success" style={{ fontWeight: '600' }}>UGX {Number(w.netAmount).toLocaleString()}</td>
+                      <td data-label="Status">
+                        <span style={{
+                          padding: '0.2rem 0.65rem',
+                          borderRadius: '999px',
+                          fontSize: '0.78rem',
+                          fontWeight: '600',
+                          background: w.status === 'Approved' ? 'rgba(16,185,129,0.2)' : w.status === 'Rejected' ? 'rgba(239,68,68,0.2)' : 'rgba(245,158,11,0.2)',
+                          color: w.status === 'Approved' ? 'var(--success)' : w.status === 'Rejected' ? 'var(--danger)' : 'var(--warning)'
+                        }}>
+                          {w.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         <div className="glass-panel card">
           <h2>Savings, Shares & Dividends History</h2>

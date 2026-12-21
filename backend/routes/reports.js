@@ -2,6 +2,8 @@ import express from 'express';
 import Member from '../models/Member.js';
 import Savings from '../models/Savings.js';
 import Loan from '../models/Loan.js';
+import Withdrawal from '../models/Withdrawal.js';
+import ContingentEntry from '../models/ContingentEntry.js';
 import { applyAutomatedPenalties, serializeLoan } from '../services/loanEngine.js';
 import { dispatchNotification } from '../services/notificationService.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
@@ -21,10 +23,12 @@ router.get('/agm', requireAuth, requireAdmin, async (req, res) => {
     const yearParam = req.query.year || String(new Date().getUTCFullYear());
     const payoutRatio = Math.min(100, Math.max(0, Number(req.query.payoutRatio ?? 70)));
 
-    const [members, savings, loans] = await Promise.all([
+    const [members, savings, loans, approvedWithdrawals, contingentEntries] = await Promise.all([
       Member.find(),
       Savings.find(),
-      Loan.find()
+      Loan.find(),
+      Withdrawal.find({ status: 'Approved' }),
+      ContingentEntry.find()
     ]);
 
     for (const loan of loans) {
@@ -64,9 +68,18 @@ router.get('/agm', requireAuth, requireAdmin, async (req, res) => {
     const netSurplus = Math.max(0, totalOperatingIncome - dividendsDistributed);
 
     const verifiedDeposits = savings.filter((s) => s.status === 'Verified');
-    const totalSavingsLiability = verifiedDeposits
-      .filter((s) => (s.category || 'Savings') !== 'Shares')
-      .reduce((sum, s) => sum + Number(s.amount || 0), 0);
+    const totalApprovedWithdrawalsGross = approvedWithdrawals.reduce((sum, w) => sum + Number(w.grossAmount || 0), 0);
+    const totalContingentMonthlyDeducted = contingentEntries
+      .filter((c) => c.type === 'MonthlyContribution' && c.direction === 'Credit')
+      .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+    const totalSavingsLiability = Math.max(
+      0,
+      verifiedDeposits
+        .filter((s) => (s.category || 'Savings') !== 'Shares')
+        .reduce((sum, s) => sum + Number(s.amount || 0), 0) -
+        totalApprovedWithdrawalsGross -
+        totalContingentMonthlyDeducted
+    );
 
     let totalShareCapital = 0;
     for (const m of members) {
@@ -126,15 +139,40 @@ router.get('/agm', requireAuth, requireAdmin, async (req, res) => {
     }
 
     const totalAllVerifiedInflows = verifiedDeposits.reduce((sum, s) => sum + Number(s.amount || 0), 0);
-    const cashAtHand = totalAllVerifiedInflows + totalLoanRepayments - totalLoansIssued;
+    const totalWithdrawnNetPayout = approvedWithdrawals.reduce((sum, w) => sum + Number(w.netAmount || 0), 0);
+    const totalContingentManualCredits = contingentEntries
+      .filter((c) => c.type === 'ManualCredit' && c.direction === 'Credit')
+      .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+    const totalContingentCredits = contingentEntries
+      .filter((c) => c.direction === 'Credit')
+      .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+    const totalContingentAdminDebits = contingentEntries
+      .filter((c) => c.direction === 'Debit')
+      .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+    const contingentFundBalance = Math.max(0, totalContingentCredits - totalContingentAdminDebits);
+
+    const cashAtHand =
+      totalAllVerifiedInflows +
+      totalLoanRepayments +
+      totalContingentManualCredits -
+      totalLoansIssued -
+      totalWithdrawnNetPayout -
+      totalContingentAdminDebits;
     const totalAssets = cashAtHand + loansPrincipalReceivable + accruedInterestReceivable + accruedPenaltiesReceivable;
 
     const shareRegister = members
-      .filter((m) => m.role !== 'Admin')
+      .filter((m) => m.role !== 'Admin' && (m.membershipStatus || 'Approved') === 'Approved')
       .map((m) => {
-        const memberVerifiedSavings = verifiedDeposits
+        const grossMemberSavings = verifiedDeposits
           .filter((s) => String(s.memberId) === String(m._id) && (s.category || 'Savings') !== 'Shares')
           .reduce((sum, s) => sum + Number(s.amount || 0), 0);
+        const memberWithdrawals = approvedWithdrawals
+          .filter((w) => String(w.memberId) === String(m._id))
+          .reduce((sum, w) => sum + Number(w.grossAmount || 0), 0);
+        const memberContingent = contingentEntries
+          .filter((c) => String(c.memberId) === String(m._id) && c.type === 'MonthlyContribution' && c.direction === 'Credit')
+          .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+        const memberVerifiedSavings = Math.max(0, grossMemberSavings - memberWithdrawals - memberContingent);
         const memberShareCap = Number(m.shareCapital || (m.shares || 0) * SHARE_VALUE_UGX);
         const memberShares = Number(m.shares || Math.floor(memberShareCap / SHARE_VALUE_UGX));
         return {
@@ -187,8 +225,9 @@ router.get('/agm', requireAuth, requireAdmin, async (req, res) => {
         liabilitiesAndEquity: {
           memberSavingsDeposits: totalSavingsLiability,
           memberShareCapital: totalShareCapital,
+          contingentFundBalance,
           retainedAndCurrentSurplus: netSurplus,
-          totalLiabilitiesAndEquity: totalSavingsLiability + totalShareCapital + netSurplus
+          totalLiabilitiesAndEquity: totalSavingsLiability + totalShareCapital + contingentFundBalance + netSurplus
         }
       },
       shareRegister: dividendSchedule,

@@ -12,6 +12,17 @@ export const SaccoProvider = ({ children }) => {
   const [savings, setSavings] = useState([]);
   const [loans, setLoans] = useState([]);
   const [loanProducts, setLoanProducts] = useState([]);
+  const [withdrawals, setWithdrawals] = useState([]);
+  const [contingentFund, setContingentFund] = useState({
+    balance: 0,
+    totalCredits: 0,
+    totalDebits: 0,
+    totalMonthlyContributions: 0,
+    totalWithdrawalFees: 0,
+    monthlyFee: 5000,
+    effectiveDate: '2027-02-01',
+    entries: []
+  });
   const [notifications, setNotifications] = useState([]);
   const [guarantorRequests, setGuarantorRequests] = useState([]);
   const [paymentTransactions, setPaymentTransactions] = useState([]);
@@ -48,6 +59,25 @@ export const SaccoProvider = ({ children }) => {
     }
   }, []);
 
+  const loadCoreData = useCallback(async () => {
+    const [membersList, savingsList, loansList, productsList, withdrawalsList, contingentData] = await Promise.all([
+      api.membersAPI.getAll(),
+      api.savingsAPI.getAll(),
+      api.loansAPI.getAll(),
+      api.loansAPI.getProducts().catch(() => []),
+      api.withdrawalsAPI.getAll().catch(() => []),
+      api.contingentAPI.getSummary().catch(() => null),
+    ]);
+    setMembers(membersList);
+    setSavings(savingsList);
+    setLoans(loansList);
+    setLoanProducts(productsList);
+    setWithdrawals(withdrawalsList);
+    if (contingentData) {
+      setContingentFund(contingentData);
+    }
+  }, []);
+
   // Restore session and load initial data only when authenticated
   useEffect(() => {
     const loadInitialData = async () => {
@@ -61,17 +91,7 @@ export const SaccoProvider = ({ children }) => {
 
         const { user: activeUser } = await api.authAPI.me();
         setUser(activeUser);
-
-        const [membersList, savingsList, loansList, productsList] = await Promise.all([
-          api.membersAPI.getAll(),
-          api.savingsAPI.getAll(),
-          api.loansAPI.getAll(),
-          api.loansAPI.getProducts().catch(() => []),
-        ]);
-        setMembers(membersList);
-        setSavings(savingsList);
-        setLoans(loansList);
-        setLoanProducts(productsList);
+        await loadCoreData();
         await loadUserScopedData(activeUser);
       } catch (err) {
         console.error('SaccoContext: Session restore skipped:', err.message);
@@ -82,33 +102,25 @@ export const SaccoProvider = ({ children }) => {
       }
     };
     loadInitialData();
-  }, [loadUserScopedData]);
+  }, [loadCoreData, loadUserScopedData]);
 
   // Refresh data from backend
   const refreshData = useCallback(async (overrideUser = undefined) => {
     const targetUser = overrideUser !== undefined ? overrideUser : user;
     if (!targetUser || !api.getToken()) return;
     try {
-      const [membersList, savingsList, loansList, productsList] = await Promise.all([
-        api.membersAPI.getAll(),
-        api.savingsAPI.getAll(),
-        api.loansAPI.getAll(),
-        api.loansAPI.getProducts().catch(() => []),
-      ]);
-      setMembers(membersList);
-      setSavings(savingsList);
-      setLoans(loansList);
-      setLoanProducts(productsList);
+      await loadCoreData();
       await loadUserScopedData(targetUser);
     } catch (err) {
       console.error('Failed to refresh data:', err);
       setError(err.message);
     }
-  }, [user, loadUserScopedData]);
+  }, [user, loadCoreData, loadUserScopedData]);
 
   // API-based authentication
   const login = async (username, password) => {
     try {
+      setError(null);
       const userData = await api.authAPI.login(username, password);
       setUser(userData);
       await refreshData(userData);
@@ -118,6 +130,10 @@ export const SaccoProvider = ({ children }) => {
       setError(err.message);
       return false;
     }
+  };
+
+  const registerMember = async (payload) => {
+    return api.authAPI.register(payload);
   };
 
   const logout = async () => {
@@ -131,6 +147,17 @@ export const SaccoProvider = ({ children }) => {
       setSavings([]);
       setLoans([]);
       setLoanProducts([]);
+      setWithdrawals([]);
+      setContingentFund({
+        balance: 0,
+        totalCredits: 0,
+        totalDebits: 0,
+        totalMonthlyContributions: 0,
+        totalWithdrawalFees: 0,
+        monthlyFee: 5000,
+        effectiveDate: '2027-02-01',
+        entries: []
+      });
       setNotifications([]);
       setGuarantorRequests([]);
       setPaymentTransactions([]);
@@ -166,6 +193,18 @@ export const SaccoProvider = ({ children }) => {
 
   const updateMemberKyc = async (memberId, kycData) => {
     const updated = await api.membersAPI.updateKyc(memberId, kycData);
+    await refreshData();
+    return updated;
+  };
+
+  const approveMember = async (memberId) => {
+    const updated = await api.membersAPI.approve(memberId);
+    await refreshData();
+    return updated;
+  };
+
+  const rejectMember = async (memberId) => {
+    const updated = await api.membersAPI.reject(memberId);
     await refreshData();
     return updated;
   };
@@ -212,7 +251,7 @@ export const SaccoProvider = ({ children }) => {
     return result;
   };
 
-  // Savings operations
+  // Savings & Withdrawals operations
   const addSaving = async (savingData) => {
     const newSaving = await api.savingsAPI.create(
       savingData.memberId,
@@ -228,6 +267,46 @@ export const SaccoProvider = ({ children }) => {
     const updated = await api.savingsAPI.verify(id);
     await refreshData();
     return updated;
+  };
+
+  const requestWithdrawal = async (payload) => {
+    const created = await api.withdrawalsAPI.create(payload);
+    await refreshData();
+    return created;
+  };
+
+  const approveWithdrawal = async (id, adminNote = '') => {
+    const updated = await api.withdrawalsAPI.approve(id, adminNote);
+    await refreshData();
+    return updated;
+  };
+
+  const rejectWithdrawal = async (id, adminNote = '') => {
+    const updated = await api.withdrawalsAPI.reject(id, adminNote);
+    await refreshData();
+    return updated;
+  };
+
+  // Contingent Fund operations
+  const contributeContingentFund = async (amount, description = '', memberId = null) => {
+    const updated = await api.contingentAPI.contribute(amount, description, memberId);
+    setContingentFund(updated);
+    await refreshData();
+    return updated;
+  };
+
+  const withdrawContingentFund = async (amount, description) => {
+    const updated = await api.contingentAPI.withdraw(amount, description);
+    setContingentFund(updated);
+    await refreshData();
+    return updated;
+  };
+
+  const runContingentDeductions = async () => {
+    const res = await api.contingentAPI.runDeductions();
+    if (res.summary) setContingentFund(res.summary);
+    await refreshData();
+    return res;
   };
 
   // Loans, Products & Guarantor operations
@@ -326,6 +405,7 @@ export const SaccoProvider = ({ children }) => {
       setMembers([]);
       setSavings([]);
       setLoans([]);
+      setWithdrawals([]);
       return true;
     } catch (err) {
       setError(err.message);
@@ -337,10 +417,50 @@ export const SaccoProvider = ({ children }) => {
   const getMember = (id) => members.find((m) => m.id === id) || null;
   const getMemberName = (id) => members.find((m) => m.id === id)?.name || 'Unknown';
 
-  const getTotalSavings = () =>
-    savings
+  const getMemberContingentDeductions = (memberId) =>
+    (contingentFund.entries || [])
+      .filter((e) => e.memberId === memberId && e.type === 'MonthlyContribution' && e.direction === 'Credit')
+      .reduce((acc, e) => acc + Number(e.amount || 0), 0);
+
+  const getMemberApprovedWithdrawals = (memberId) =>
+    withdrawals
+      .filter((w) => w.memberId === memberId && w.status === 'Approved')
+      .reduce((acc, w) => acc + Number(w.grossAmount || 0), 0);
+
+  const getMemberPendingWithdrawals = (memberId) =>
+    withdrawals
+      .filter((w) => w.memberId === memberId && w.status === 'Pending')
+      .reduce((acc, w) => acc + Number(w.grossAmount || 0), 0);
+
+  const getMemberPersonalSavings = (memberId) => {
+    const gross = savings
+      .filter((s) => s.memberId === memberId && s.status === 'Verified' && s.category !== 'Shares')
+      .reduce((acc, curr) => acc + Number(curr.amount), 0);
+    return Math.max(0, gross - getMemberApprovedWithdrawals(memberId) - getMemberContingentDeductions(memberId));
+  };
+
+  const getMemberWithdrawableSavings = (memberId) =>
+    Math.max(0, getMemberPersonalSavings(memberId) - getMemberPendingWithdrawals(memberId));
+
+  const getMemberContributionMonths = (memberId) => {
+    const months = new Set(
+      savings
+        .filter((s) => s.memberId === memberId && s.status === 'Verified' && s.category !== 'Shares' && s.category !== 'Dividend')
+        .map((s) => String(s.date || '').slice(0, 7))
+        .filter(Boolean)
+    );
+    return months.size;
+  };
+
+  const getTotalSavings = () => {
+    const gross = savings
       .filter((s) => s.status === 'Verified' && s.category !== 'Shares')
       .reduce((acc, s) => acc + Number(s.amount), 0);
+    const withdrawn = withdrawals
+      .filter((w) => w.status === 'Approved')
+      .reduce((acc, w) => acc + Number(w.grossAmount || 0), 0);
+    return Math.max(0, gross - withdrawn - Number(contingentFund.totalMonthlyContributions || 0));
+  };
 
   const getTotalShareCapital = () =>
     members.reduce((acc, m) => acc + Number(m.shareCapital || (m.shares || 0) * 50000), 0);
@@ -355,15 +475,26 @@ export const SaccoProvider = ({ children }) => {
       .filter((l) => l.status === 'Active' || l.status === 'Paid')
       .reduce((acc, l) => acc + Number(l.amountPaid || 0), 0);
 
-  const getAvailableCash = () =>
-    savings.filter((s) => s.status === 'Verified').reduce((acc, s) => acc + Number(s.amount), 0) +
-    getTotalLoanRepayments() -
-    getTotalLoansIssued();
+  const getAvailableCash = () => {
+    const totalDeposits = savings
+      .filter((s) => s.status === 'Verified')
+      .reduce((acc, s) => acc + Number(s.amount), 0);
+    const netWithdrawnPayouts = withdrawals
+      .filter((w) => w.status === 'Approved')
+      .reduce((acc, w) => acc + Number(w.netAmount || 0), 0);
+    const manualContingentCredits = (contingentFund.entries || [])
+      .filter((e) => e.type === 'ManualCredit' && e.direction === 'Credit')
+      .reduce((acc, e) => acc + Number(e.amount || 0), 0);
+    const contingentAdminDebits = Number(contingentFund.totalDebits || 0);
 
-  const getMemberPersonalSavings = (memberId) => {
-    return savings
-      .filter((s) => s.memberId === memberId && s.status === 'Verified' && s.category !== 'Shares')
-      .reduce((acc, curr) => acc + Number(curr.amount), 0);
+    return (
+      totalDeposits +
+      getTotalLoanRepayments() +
+      manualContingentCredits -
+      getTotalLoansIssued() -
+      netWithdrawnPayouts -
+      contingentAdminDebits
+    );
   };
 
   const getMemberShareCapital = (memberId) => {
@@ -386,17 +517,37 @@ export const SaccoProvider = ({ children }) => {
     return loans.filter((l) => l.memberId === memberId);
   };
 
-  const getMemberLoanEligibility = (memberId) => {
+  // New rule: >= 3 monthly contributions, >= 200,000 savings, >= 2 guarantors with >= 150,000 each
+  const getMemberLoanEligibilityDetails = (memberId) => {
     const activeLoan = getMemberActiveLoan(memberId);
-    if (activeLoan) return 0;
-    const member = members.find((m) => m.id === memberId);
-    if (!member) return 0;
-    const joinDate = new Date(member.joinedAt);
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-    if (joinDate > sixMonthsAgo) return 0;
-    return getMemberPersonalSavings(memberId) * 3;
+    const contributionMonths = getMemberContributionMonths(memberId);
+    const currentSavings = getMemberPersonalSavings(memberId);
+    const eligibleGuarantors = members.filter(
+      (m) => m.id !== memberId && m.role !== 'Admin' && m.eligibleAsGuarantor
+    );
+
+    const reasons = [];
+    if (activeLoan) reasons.push('You already have an active or pending loan.');
+    if (contributionMonths < 3) reasons.push(`At least 3 monthly contributions required (current: ${contributionMonths}/3).`);
+    if (currentSavings < 200000) reasons.push(`Minimum savings of UGX 200,000 required (current: UGX ${currentSavings.toLocaleString()}).`);
+    if (eligibleGuarantors.length < 2) reasons.push(`At least 2 eligible guarantors (each with ≥ UGX 150,000 savings) are needed (available: ${eligibleGuarantors.length}).`);
+
+    const eligible = !activeLoan && contributionMonths >= 3 && currentSavings >= 200000 && eligibleGuarantors.length >= 2;
+    return {
+      eligible,
+      eligibleAmount: eligible ? currentSavings * 3 : 0,
+      hasActiveLoan: Boolean(activeLoan),
+      contributionMonths,
+      minMonths: 3,
+      currentSavings,
+      minSavings: 200000,
+      eligibleGuarantorsCount: eligibleGuarantors.length,
+      minGuarantors: 2,
+      reasons,
+    };
   };
+
+  const getMemberLoanEligibility = (memberId) => getMemberLoanEligibilityDetails(memberId).eligibleAmount;
 
   const getMemberRecentSavings = (memberId) => {
     return savings
@@ -413,6 +564,7 @@ export const SaccoProvider = ({ children }) => {
       value={{
         user,
         login,
+        registerMember,
         logout,
         changePassword,
         resetAllData,
@@ -420,15 +572,25 @@ export const SaccoProvider = ({ children }) => {
         savings,
         loans,
         loanProducts,
+        withdrawals,
+        contingentFund,
         notifications,
         guarantorRequests,
         paymentTransactions,
         addMember,
         editMember,
         updateMemberKyc,
+        approveMember,
+        rejectMember,
         removeMember,
         addSaving,
         verifySaving,
+        requestWithdrawal,
+        approveWithdrawal,
+        rejectWithdrawal,
+        contributeContingentFund,
+        withdrawContingentFund,
+        runContingentDeductions,
         addLoan,
         createLoanProduct,
         updateLoanProduct,
@@ -452,10 +614,13 @@ export const SaccoProvider = ({ children }) => {
         getTotalLoanRepayments,
         getAvailableCash,
         getMemberPersonalSavings,
+        getMemberWithdrawableSavings,
+        getMemberContributionMonths,
         getMemberShareCapital,
         getMemberActiveLoan,
         getMemberLoans,
         getMemberLoanEligibility,
+        getMemberLoanEligibilityDetails,
         getMemberRecentSavings,
         refreshData,
         error,

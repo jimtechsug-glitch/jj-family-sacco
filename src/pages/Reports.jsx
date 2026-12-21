@@ -202,8 +202,8 @@ const Reports = () => {
       body: [
         ['Cash at Hand & Bank/MoMo', Number(bs.assets.cashAtHand || 0).toLocaleString(), 'Member Savings Deposits', Number(bs.liabilitiesAndEquity.memberSavingsDeposits || 0).toLocaleString()],
         ['Loans Principal Receivable', Number(bs.assets.loansPrincipalReceivable || 0).toLocaleString(), 'Member Share Capital', Number(bs.liabilitiesAndEquity.memberShareCapital || 0).toLocaleString()],
-        ['Accrued Interest Receivable', Number(bs.assets.accruedInterestReceivable || 0).toLocaleString(), 'Retained & Current Surplus', Number(bs.liabilitiesAndEquity.retainedAndCurrentSurplus || 0).toLocaleString()],
-        ['Accrued Penalties Receivable', Number(bs.assets.accruedPenaltiesReceivable || 0).toLocaleString(), '', ''],
+        ['Accrued Interest Receivable', Number(bs.assets.accruedInterestReceivable || 0).toLocaleString(), 'Contingent Fund Reserve', Number(bs.liabilitiesAndEquity.contingentFundBalance || 0).toLocaleString()],
+        ['Accrued Penalties Receivable', Number(bs.assets.accruedPenaltiesReceivable || 0).toLocaleString(), 'Retained & Current Surplus', Number(bs.liabilitiesAndEquity.retainedAndCurrentSurplus || 0).toLocaleString()],
         ['TOTAL ASSETS', Number(bs.assets.totalAssets || 0).toLocaleString(), 'TOTAL LIABILITIES & EQUITY', Number(bs.liabilitiesAndEquity.totalLiabilitiesAndEquity || 0).toLocaleString()],
       ],
       theme: 'grid',
@@ -315,6 +315,7 @@ const Reports = () => {
           ['Liabilities & Equity', 'Amount (UGX)'],
           ['Member Savings Deposits', bs.liabilitiesAndEquity.memberSavingsDeposits],
           ['Member Share Capital', bs.liabilitiesAndEquity.memberShareCapital],
+          ['Contingent Fund Reserve', bs.liabilitiesAndEquity.contingentFundBalance || 0],
           ['Retained & Current Surplus', bs.liabilitiesAndEquity.retainedAndCurrentSurplus],
           ['Total Liabilities & Equity', bs.liabilitiesAndEquity.totalLiabilitiesAndEquity],
         ]
@@ -463,6 +464,7 @@ const Reports = () => {
               <div>Cash at Hand: <strong>UGX {Number(agmData?.balanceSheet?.assets?.cashAtHand || 0).toLocaleString()}</strong></div>
               <div>Total Assets: <strong>UGX {Number(agmData?.balanceSheet?.assets?.totalAssets || 0).toLocaleString()}</strong></div>
               <div>Share Capital: <strong>UGX {Number(agmData?.balanceSheet?.liabilitiesAndEquity?.memberShareCapital || 0).toLocaleString()}</strong></div>
+              <div>Contingent Fund: <strong>UGX {Number(agmData?.balanceSheet?.liabilitiesAndEquity?.contingentFundBalance || 0).toLocaleString()}</strong></div>
             </div>
             <div style={{ display: 'flex', gap: '0.6rem', marginTop: 'auto' }}>
               <button className="btn" style={{ flex: 1 }} onClick={() => runPdf(getBalanceSheetDoc, `balance-sheet-${selectedYear}.pdf`, true)}><Eye size={16} /> View</button>

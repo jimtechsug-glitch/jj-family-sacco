@@ -184,6 +184,7 @@ export const runDueReminders = async ({ includeSavingsReminder = false } = {}) =
 
     for (const member of members) {
       if (member.role === 'Admin') continue;
+      if ((member.membershipStatus || 'Approved') !== 'Approved') continue;
       if (depositedMemberIds.has(String(member._id))) continue;
 
       const notif = await dispatchNotification({

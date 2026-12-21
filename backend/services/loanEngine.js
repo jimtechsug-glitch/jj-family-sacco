@@ -19,8 +19,8 @@ const DEFAULT_PRODUCTS = [
     gracePeriodDays: 5,
     penaltyRatePercent: 5,
     penaltyFlatFee: 5000,
-    requiredGuarantors: 1,
-    description: 'Fast-approval loan requiring 1 guarantor with 5-day grace period.',
+    requiredGuarantors: 2,
+    description: 'Fast-approval loan requiring 2 guarantors with 5-day grace period.',
     isDefault: false
   },
   {

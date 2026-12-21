@@ -59,6 +59,13 @@ export const authAPI = {
     return data.user;
   },
 
+  register: async (payload) => {
+    return fetchAPI('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   me: async () => fetchAPI('/auth/me'),
 
   logout: async () => {
@@ -101,6 +108,10 @@ export const membersAPI = {
       body: JSON.stringify(kycData),
     });
   },
+
+  approve: async (id) => fetchAPI(`/members/${id}/approve`, { method: 'PATCH' }),
+
+  reject: async (id) => fetchAPI(`/members/${id}/reject`, { method: 'PATCH' }),
 
   delete: async (id) => fetchAPI(`/members/${id}`, { method: 'DELETE' }),
 };
@@ -246,4 +257,53 @@ export const reportsAPI = {
       body: JSON.stringify({ year, distributions }),
     });
   },
+};
+
+// ==================== WITHDRAWALS ENDPOINTS ====================
+
+export const withdrawalsAPI = {
+  getAll: async () => fetchAPI('/withdrawals'),
+
+  create: async (payload) => {
+    return fetchAPI('/withdrawals', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  approve: async (id, adminNote = '') => {
+    return fetchAPI(`/withdrawals/${id}/approve`, {
+      method: 'PATCH',
+      body: JSON.stringify({ adminNote }),
+    });
+  },
+
+  reject: async (id, adminNote = '') => {
+    return fetchAPI(`/withdrawals/${id}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ adminNote }),
+    });
+  },
+};
+
+// ==================== CONTINGENT FUND ENDPOINTS ====================
+
+export const contingentAPI = {
+  getSummary: async () => fetchAPI('/contingent-fund'),
+
+  contribute: async (amount, description = '', memberId = null) => {
+    return fetchAPI('/contingent-fund/contribute', {
+      method: 'POST',
+      body: JSON.stringify({ amount, description, memberId }),
+    });
+  },
+
+  withdraw: async (amount, description) => {
+    return fetchAPI('/contingent-fund/withdraw', {
+      method: 'POST',
+      body: JSON.stringify({ amount, description }),
+    });
+  },
+
+  runDeductions: async () => fetchAPI('/contingent-fund/run-deductions', { method: 'POST' }),
 };

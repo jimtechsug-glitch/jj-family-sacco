@@ -57,7 +57,59 @@ export const saveOrPreviewPdf = async (doc, filename, preview = false) => {
   }
 };
 
-export const buildMemberStatementDoc = ({ member, savings = [], loans = [], totalSavings = 0, shareInfo = { shares: 0, shareCapital: 0 } }) => {
+export const buildContingentStatementDoc = (contingentFund) => {
+  const doc = new jsPDF();
+  addBrandedPdfHeader(doc, 'Contingent Fund Statement', `Monthly Fee: UGX ${Number(contingentFund?.monthlyFee || 5000).toLocaleString()} (Effective ${contingentFund?.effectiveDate || '2027-02-01'})`);
+
+  autoTable(doc, {
+    startY: 42,
+    head: [['Contingent Fund Summary', 'Amount (UGX)']],
+    body: [
+      ['Total Credits (Monthly Fees + 10% Withdrawal Fees + Manual)', `UGX ${Number(contingentFund?.totalCredits || 0).toLocaleString()}`],
+      ['  - Monthly Member Contributions (UGX 5,000/mo)', `UGX ${Number(contingentFund?.totalMonthlyContributions || 0).toLocaleString()}`],
+      ['  - 10% Savings Withdrawal Deductions', `UGX ${Number(contingentFund?.totalWithdrawalFees || 0).toLocaleString()}`],
+      ['Total Admin Withdrawals (Debits)', `UGX ${Number(contingentFund?.totalDebits || 0).toLocaleString()}`],
+      ['Available Contingent Fund Balance', `UGX ${Number(contingentFund?.balance || 0).toLocaleString()}`],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [139, 92, 246], fontSize: 9 },
+    styles: { fontSize: 8.5 }
+  });
+
+  const afterSummaryY = (doc.lastAutoTable?.finalY || 90) + 8;
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text('Contingent Fund Account Ledger', 14, afterSummaryY);
+
+  const typeLabels = {
+    MonthlyContribution: 'Monthly Fee (5k)',
+    WithdrawalFee: '10% Withdrawal Fee',
+    ManualCredit: 'Manual Deposit',
+    AdminWithdrawal: 'Admin Withdrawal'
+  };
+
+  const rows = (contingentFund?.entries || []).map((e) => [
+    e.date,
+    typeLabels[e.type] || e.type,
+    e.memberName || '-',
+    e.description || '-',
+    e.direction === 'Credit' ? `+ UGX ${Number(e.amount).toLocaleString()}` : `- UGX ${Number(e.amount).toLocaleString()}`,
+    `UGX ${Number(e.balanceAfter || 0).toLocaleString()}`
+  ]);
+
+  autoTable(doc, {
+    startY: afterSummaryY + 3,
+    head: [['Date', 'Type', 'Member / Actor', 'Description', 'Amount', 'Balance']],
+    body: rows.length > 0 ? rows : [['-', '-', '-', 'No Contingent Fund entries yet', '-', 'UGX 0']],
+    theme: 'striped',
+    headStyles: { fillColor: [37, 99, 235], fontSize: 8.5 },
+    styles: { fontSize: 8 }
+  });
+
+  return doc;
+};
+
+export const buildMemberStatementDoc = ({ member, savings = [], withdrawals = [], loans = [], totalSavings = 0, shareInfo = { shares: 0, shareCapital: 0 } }) => {
   const doc = new jsPDF();
   addBrandedPdfHeader(doc, 'Member Account Statement', member?.name || 'Member');
 
@@ -136,6 +188,30 @@ export const buildMemberStatementDoc = ({ member, savings = [], loans = [], tota
     foot: [['', '', '', '', 'Total Verified Deposits & Shares:', `UGX ${verifiedSavings.reduce((s, r) => s + Number(r.amount || 0), 0).toLocaleString()}`]],
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 8.5 },
   });
+
+  // Withdrawals Ledger (when present)
+  if ((withdrawals || []).length > 0) {
+    const afterSavingsForWdY = (doc.lastAutoTable?.finalY || 140) + 8;
+    doc.setFontSize(11);
+    doc.setTextColor(15, 23, 42);
+    doc.text('Savings Withdrawals (10% Contingent Fund Deduction)', 14, afterSavingsForWdY);
+
+    autoTable(doc, {
+      startY: afterSavingsForWdY + 3,
+      head: [['Date', 'Gross Withdrawn', '10% Contingent Fee', 'Net Payout', 'Method', 'Status']],
+      body: withdrawals.map((w) => [
+        w.requestedAt,
+        `UGX ${Number(w.grossAmount || 0).toLocaleString()}`,
+        `UGX ${Number(w.contingentFee || 0).toLocaleString()}`,
+        `UGX ${Number(w.netAmount || 0).toLocaleString()}`,
+        w.paymentMethod || 'Mobile Money',
+        w.status
+      ]),
+      theme: 'striped',
+      headStyles: { fillColor: [245, 158, 11], fontSize: 8.5 },
+      styles: { fontSize: 8 }
+    });
+  }
 
   // Loans, Penalties & Repayments Ledger
   const afterSavingsY = (doc.lastAutoTable?.finalY || 150) + 10;

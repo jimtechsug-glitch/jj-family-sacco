@@ -12,9 +12,20 @@ const getTodayDate = () => {
 };
 
 const Savings = () => {
-  const { savings, members, getMemberName, addSaving, verifySaving } = useSacco();
+  const {
+    savings,
+    withdrawals,
+    members,
+    getMemberName,
+    getTotalSavings,
+    addSaving,
+    verifySaving,
+    approveWithdrawal,
+    rejectWithdrawal
+  } = useSacco();
+
   const [showModal, setShowModal] = useState(false);
-  const [activeTab, setActiveTab] = useState('all'); // 'all' or 'pending'
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'pending' | 'withdrawals'
   const [newSaving, setNewSaving] = useState({ memberId: '', date: getTodayDate(), category: 'Savings', amount: '' });
   const [isLoading, setIsLoading] = useState(false);
 
@@ -49,27 +60,56 @@ const Savings = () => {
     }
   };
 
+  const handleApproveWithdrawal = async (w) => {
+    if (
+      window.confirm(
+        `Approve withdrawal of UGX ${Number(w.grossAmount).toLocaleString()} for ${getMemberName(w.memberId)}?\n\n10% Contingent Fee: UGX ${Number(w.contingentFee).toLocaleString()} (transferred to Contingent Fund)\nNet Payout to Member: UGX ${Number(w.netAmount).toLocaleString()}`
+      )
+    ) {
+      setIsLoading(true);
+      try {
+        await approveWithdrawal(w.id);
+      } catch (err) {
+        alert('Approval failed: ' + err.message);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+  };
+
+  const handleRejectWithdrawal = async (w) => {
+    if (window.confirm(`Reject withdrawal request of UGX ${Number(w.grossAmount).toLocaleString()} for ${getMemberName(w.memberId)}?`)) {
+      setIsLoading(true);
+      try {
+        await rejectWithdrawal(w.id);
+      } catch (err) {
+        alert('Rejection failed: ' + err.message);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+  };
+
   const filteredSavings = activeTab === 'pending'
     ? savings.filter((s) => s.status === 'Pending')
     : savings;
 
-  const totalSavings = savings
-    .filter((s) => s.status === 'Verified' && s.category !== 'Shares')
-    .reduce((acc, curr) => acc + Number(curr.amount), 0);
+  const totalSavings = getTotalSavings();
 
   const totalShareInflows = savings
     .filter((s) => s.status === 'Verified' && s.category === 'Shares')
     .reduce((acc, curr) => acc + Number(curr.amount), 0);
 
   const pendingCount = savings.filter((s) => s.status === 'Pending').length;
+  const pendingWithdrawalsCount = withdrawals.filter((w) => w.status === 'Pending').length;
 
   return (
     <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       <div className="flex-between">
         <div>
-          <h1>Savings, Shares & Deposits</h1>
+          <h1>Savings, Shares & Withdrawals</h1>
           <p className="text-muted">
-            Verified Savings: <strong className="text-success">UGX {totalSavings.toLocaleString()}</strong>
+            Net Verified Savings: <strong className="text-success">UGX {totalSavings.toLocaleString()}</strong>
             {totalShareInflows > 0 && (
               <> · Share Purchases: <strong style={{ color: 'var(--primary)' }}>UGX {totalShareInflows.toLocaleString()}</strong></>
             )}
@@ -81,7 +121,7 @@ const Savings = () => {
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '0.5rem' }}>
+      <div style={{ display: 'flex', gap: '0.75rem', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '0.5rem', flexWrap: 'wrap' }}>
         <button
           onClick={() => setActiveTab('all')}
           style={{
@@ -101,64 +141,136 @@ const Savings = () => {
             display: 'flex', alignItems: 'center', gap: '0.5rem'
           }}
         >
-          Pending Verification {pendingCount > 0 && <span style={{ background: 'var(--danger)', color: 'white', borderRadius: '50%', width: '20px', height: '20px', fontSize: '0.7rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{pendingCount}</span>}
+          Pending Deposits {pendingCount > 0 && <span style={{ background: 'var(--danger)', color: 'white', borderRadius: '50%', width: '20px', height: '20px', fontSize: '0.7rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{pendingCount}</span>}
+        </button>
+        <button
+          onClick={() => setActiveTab('withdrawals')}
+          style={{
+            background: 'none', border: 'none', color: activeTab === 'withdrawals' ? '#b45309' : 'var(--text-secondary)',
+            fontWeight: activeTab === 'withdrawals' ? '700' : '500', cursor: 'pointer', padding: '0.5rem 1rem',
+            borderBottom: activeTab === 'withdrawals' ? '2px solid var(--warning)' : 'none',
+            display: 'flex', alignItems: 'center', gap: '0.5rem'
+          }}
+        >
+          Withdrawal Requests {pendingWithdrawalsCount > 0 && <span style={{ background: 'var(--warning)', color: 'white', borderRadius: '50%', width: '20px', height: '20px', fontSize: '0.7rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{pendingWithdrawalsCount}</span>}
         </button>
       </div>
 
-      <div className="glass-panel card">
-        <div className="table-container">
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Member</th>
-                <th>Category</th>
-                <th>Amount</th>
-                <th>Method / ID</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredSavings
-                .slice()
-                .reverse()
-                .sort((a, b) => new Date(b.date) - new Date(a.date))
-                .map((saving) => (
-                  <tr key={saving.id}>
-                    <td data-label="Date">{saving.date}</td>
-                    <td data-label="Member" style={{ fontWeight: '500' }}>{getMemberName(saving.memberId)}</td>
-                    <td data-label="Category">{saving.category || 'Savings'}</td>
-                    <td data-label="Amount" className="text-success" style={{ fontWeight: '600' }}>UGX {Number(saving.amount).toLocaleString()}</td>
-                    <td data-label="Method / ID">
-                      <div style={{ fontSize: '0.85rem' }}>{saving.paymentMethod || 'Cash'}</div>
-                      {saving.transactionId && <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{saving.transactionId}</div>}
+      {activeTab !== 'withdrawals' ? (
+        <div className="glass-panel card">
+          <div className="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Member</th>
+                  <th>Category</th>
+                  <th>Amount</th>
+                  <th>Method / ID</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredSavings
+                  .slice()
+                  .reverse()
+                  .sort((a, b) => new Date(b.date) - new Date(a.date))
+                  .map((saving) => (
+                    <tr key={saving.id}>
+                      <td data-label="Date">{saving.date}</td>
+                      <td data-label="Member" style={{ fontWeight: '500' }}>{getMemberName(saving.memberId)}</td>
+                      <td data-label="Category">{saving.category || 'Savings'}</td>
+                      <td data-label="Amount" className="text-success" style={{ fontWeight: '600' }}>UGX {Number(saving.amount).toLocaleString()}</td>
+                      <td data-label="Method / ID">
+                        <div style={{ fontSize: '0.85rem' }}>{saving.paymentMethod || 'Cash'}</div>
+                        {saving.transactionId && <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{saving.transactionId}</div>}
+                      </td>
+                      <td data-label="Status">
+                        <span style={{
+                          background: saving.status === 'Verified' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)',
+                          color: saving.status === 'Verified' ? 'var(--success)' : 'var(--warning)',
+                          padding: '0.25rem 0.75rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '600'
+                        }}>
+                          {saving.status || 'Verified'}
+                        </span>
+                      </td>
+                      <td data-label="Action">
+                        {saving.status === 'Pending' && (
+                          <button className="btn btn-sm btn-success" onClick={() => handleVerify(saving.id)}>Verify</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                {filteredSavings.length === 0 && (
+                  <tr>
+                    <td colSpan="7" style={{ textAlign: 'center', padding: '3rem' }}>No {activeTab === 'pending' ? 'pending' : ''} savings records found.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="glass-panel card">
+          <div className="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Requested</th>
+                  <th>Member</th>
+                  <th>Gross Amount</th>
+                  <th>10% Contingent Fee</th>
+                  <th>Net Payout</th>
+                  <th>Method / Note</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {withdrawals.map((w) => (
+                  <tr key={w.id}>
+                    <td data-label="Requested">{w.requestedAt}</td>
+                    <td data-label="Member" style={{ fontWeight: '600' }}>{getMemberName(w.memberId)}</td>
+                    <td data-label="Gross Amount" style={{ fontWeight: '600' }}>UGX {Number(w.grossAmount).toLocaleString()}</td>
+                    <td data-label="10% Contingent Fee" style={{ color: '#8b5cf6', fontWeight: '600' }}>UGX {Number(w.contingentFee).toLocaleString()}</td>
+                    <td data-label="Net Payout" className="text-success" style={{ fontWeight: '700' }}>UGX {Number(w.netAmount).toLocaleString()}</td>
+                    <td data-label="Method / Note" style={{ fontSize: '0.82rem' }}>
+                      <div>{w.paymentMethod} ({w.phoneNumber || '-'})</div>
+                      {w.reason && <div className="text-muted">{w.reason}</div>}
                     </td>
                     <td data-label="Status">
                       <span style={{
-                        background: saving.status === 'Verified' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)',
-                        color: saving.status === 'Verified' ? 'var(--success)' : 'var(--warning)',
-                        padding: '0.25rem 0.75rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '600'
+                        padding: '0.25rem 0.7rem',
+                        borderRadius: '999px',
+                        fontSize: '0.78rem',
+                        fontWeight: '600',
+                        background: w.status === 'Approved' ? 'rgba(16,185,129,0.2)' : w.status === 'Rejected' ? 'rgba(239,68,68,0.2)' : 'rgba(245,158,11,0.2)',
+                        color: w.status === 'Approved' ? 'var(--success)' : w.status === 'Rejected' ? 'var(--danger)' : 'var(--warning)'
                       }}>
-                        {saving.status || 'Verified'}
+                        {w.status}
                       </span>
                     </td>
                     <td data-label="Action">
-                      {saving.status === 'Pending' && (
-                        <button className="btn btn-sm btn-success" onClick={() => handleVerify(saving.id)}>Verify</button>
+                      {w.status === 'Pending' && (
+                        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <button className="btn btn-sm btn-success" onClick={() => handleApproveWithdrawal(w)} disabled={isLoading}>Approve</button>
+                          <button className="btn btn-sm btn-danger" onClick={() => handleRejectWithdrawal(w)} disabled={isLoading}>Reject</button>
+                        </div>
                       )}
                     </td>
                   </tr>
                 ))}
-              {filteredSavings.length === 0 && (
-                <tr>
-                  <td colSpan="7" style={{ textAlign: 'center', padding: '3rem' }}>No {activeTab === 'pending' ? 'pending' : ''} savings records found.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                {withdrawals.length === 0 && (
+                  <tr>
+                    <td colSpan="8" style={{ textAlign: 'center', padding: '3rem' }}>No savings withdrawal requests yet.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
       {showModal && createPortal(
         <div
@@ -197,7 +309,7 @@ const Savings = () => {
                   required
                 >
                   <option value="" disabled>Select Member</option>
-                  {members.map((m) => (
+                  {members.filter((m) => (m.membershipStatus || 'Approved') === 'Approved').map((m) => (
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>

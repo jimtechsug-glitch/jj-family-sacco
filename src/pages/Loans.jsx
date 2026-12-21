@@ -389,7 +389,7 @@ const Loans = () => {
                   required
                 >
                   <option value="" disabled>Select Member</option>
-                  {members.map((m) => (
+                  {members.filter((m) => (m.membershipStatus || 'Approved') === 'Approved').map((m) => (
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>
@@ -573,8 +573,8 @@ const Loans = () => {
                   <input type="number" className="form-control" value={newProduct.penaltyFlatFee} onChange={(e) => setNewProduct({ ...newProduct, penaltyFlatFee: Number(e.target.value) })} />
                 </div>
                 <div className="form-group">
-                  <label>Guarantors</label>
-                  <input type="number" min="0" className="form-control" value={newProduct.requiredGuarantors} onChange={(e) => setNewProduct({ ...newProduct, requiredGuarantors: Number(e.target.value) })} />
+                  <label>Guarantors (Min 2)</label>
+                  <input type="number" min="2" className="form-control" value={newProduct.requiredGuarantors} onChange={(e) => setNewProduct({ ...newProduct, requiredGuarantors: Math.max(2, Number(e.target.value)) })} />
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' }}>
